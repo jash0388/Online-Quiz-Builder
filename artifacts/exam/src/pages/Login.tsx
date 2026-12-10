@@ -178,6 +178,7 @@ export default function Login() {
       <main className="relative lg:w-1/2 lg:min-h-screen lg:flex lg:flex-col">
         <div className="-mt-8 px-4 pb-6 lg:mt-0 lg:px-8 lg:pb-0 lg:flex-1 lg:flex lg:items-center lg:justify-center">
           <div className="mx-auto w-full max-w-md bg-white rounded-3xl lg:rounded-2xl shadow-2xl shadow-slate-300/40 lg:shadow-md border border-slate-100 px-5 py-6 lg:px-8 lg:py-10">
+            <button type="button" onClick={() => navigate("/")} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">← Back to exam code</button>
             {/* Header (desktop) */}
             <div className="hidden lg:block mb-6">
               <h2 className="text-2xl font-bold text-slate-900">

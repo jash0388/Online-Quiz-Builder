@@ -161,7 +161,7 @@ export default function CodeEntry() {
               <p className="text-sm text-slate-600">
                 {permissionGranted
                   ? "Confirm your current location to continue."
-                  : "{permissionGranted ? "Confirm your current location to continue." : "Location permission is required before this exam can open. Your coordinates and browser-reported accuracy will be saved with your result and visible only to the head admin."}
+                  : "Location permission is required before this exam can open. Your coordinates and browser-reported accuracy will be saved with your result and visible only to the head admin."}
               </p>
               {error && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{error}</p>}
               <Button onClick={continueWithLocation} disabled={busy} className="w-full h-12 bg-[#1e3a8a] text-white font-semibold">

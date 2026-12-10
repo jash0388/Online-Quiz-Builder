@@ -7,31 +7,25 @@ import SphnHeader from "@/components/SphnHeader";
 import { useAuth } from "@/lib/useAuth";
 import { useProfile, saveProfile } from "@/lib/useProfile";
 import { signOut } from "@/lib/firebase";
-import { supabase } from "@/lib/supabase";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 
 export default function CompleteProfile() {
   const [, navigate] = useLocation();
   const { loading: authLoading, user, isAdmin } = useAuth();
   const { loading: profileLoading, profile, refresh } = useProfile();
-  const [colleges, setColleges] = useState<string[]>([]);
-  const [collegesLoading, setCollegesLoading] = useState(true);
-
   const [name, setName] = useState("");
   const [rollNumber, setRollNumber] = useState("");
   const [phone, setPhone] = useState("");
   const [fatherName, setFatherName] = useState("");
   const [fatherPhone, setFatherPhone] = useState("");
   const [college, setCollege] = useState("");
+  const [collegeLocation, setCollegeLocation] = useState("");
+  const [requestedRole, setRequestedRole] = useState<"student" | "admin">("student");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  let codeCollege: string | null = null;
+  try { codeCollege = JSON.parse(sessionStorage.getItem("quiz:access") || "null")?.college ?? null; } catch { codeCollege = null; }
 
   useEffect(() => {
     if (authLoading) return;
@@ -47,25 +41,16 @@ export default function CompleteProfile() {
       setFatherName(profile.father_name);
       setFatherPhone(profile.father_phone);
       setCollege(profile.college);
+      setCollegeLocation(profile.college_location ?? "");
+      setRequestedRole(profile.requested_role ?? "student");
     } else if (user?.displayName) {
       setName(user.displayName);
+      try {
+        const access = JSON.parse(sessionStorage.getItem("quiz:access") || "null");
+        if (access?.college) setCollege(access.college);
+      } catch { /* ignore an empty or stale code session */ }
     }
   }, [profileLoading, profile, user]);
-
-  useEffect(() => {
-    async function loadColleges() {
-      const { data } = await supabase
-        .from("admins")
-        .select("college")
-        .not("college", "is", null);
-      if (data) {
-        const unique = Array.from(new Set(data.map((r) => r.college as string))).sort();
-        setColleges(unique);
-      }
-      setCollegesLoading(false);
-    }
-    loadColleges();
-  }, []);
 
   function validatePhone(p: string): boolean {
     return /^\+?\d{7,15}$/.test(p.replace(/[\s-]/g, ""));
@@ -75,7 +60,7 @@ export default function CompleteProfile() {
     e.preventDefault();
     setError(null);
     if (!user) { navigate("/"); return; }
-    if (!name.trim() || !rollNumber.trim() || !phone.trim() || !fatherName.trim() || !fatherPhone.trim() || !college.trim()) {
+    if (!name.trim() || !rollNumber.trim() || !phone.trim() || !fatherName.trim() || !fatherPhone.trim() || !college.trim() || (requestedRole === "admin" && !collegeLocation.trim())) {
       setError("Please fill in all fields.");
       return;
     }
@@ -84,6 +69,7 @@ export default function CompleteProfile() {
       return;
     }
     setBusy(true);
+    setSubmitted(false);
     const { error: err } = await saveProfile({
       uid: user.uid,
       email: user.email ?? "",
@@ -93,11 +79,15 @@ export default function CompleteProfile() {
       father_name: fatherName.trim(),
       father_phone: fatherPhone.trim(),
       college: college.trim(),
+      college_location: collegeLocation.trim() || null,
+      requested_role: requestedRole,
+      is_approved: profile?.is_approved ?? false,
     });
     setBusy(false);
     if (err) { setError(err.message); return; }
     await refresh();
-    navigate("/exams");
+    if (sessionStorage.getItem("quiz:access")) navigate("/exams");
+    else setSubmitted(true);
   }
 
   if (authLoading || profileLoading) {
@@ -137,9 +127,34 @@ export default function CompleteProfile() {
             <p className="text-[11px] text-slate-400 mt-1.5">
               Signed in as <span className="font-medium text-slate-600">{user?.email}</span>
             </p>
+            {user && !user.emailVerified && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3">
+                Verify your email using the link we sent. You can finish your profile now, but verified email and head-admin approval are required before using exam codes.
+              </p>
+            )}
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {submitted ? (
+            <div className="rounded-xl border border-green-200 bg-green-50 p-4 space-y-3" role="status">
+              <p className="font-semibold text-green-900">Your registration has been saved.</p>
+              <p className="text-sm text-green-800">The head admin will review your request. After approval, sign in, enter your 6-character exam code, and continue.</p>
+              <Button type="button" onClick={() => navigate("/")} className="w-full">Go to exam code</Button>
+            </div>
+          ) : <form onSubmit={handleSubmit} className="space-y-4">
+            {isFirstTime && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs font-semibold text-slate-700 mb-2">I am registering as</div>
+                <div className="flex gap-2">
+                  {(["student", "admin"] as const).map((role) => (
+                    <button key={role} type="button" onClick={() => setRequestedRole(role)}
+                      className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium capitalize ${requestedRole === role ? "border-blue-700 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-600"}`}>
+                      {role === "student" ? "Student / user" : "College admin"}
+                    </button>
+                  ))}
+                </div>
+                {requestedRole === "admin" && <p className="text-xs text-slate-500 mt-2">Your request needs head-admin approval before you can create exam codes.</p>}
+              </div>
+            )}
             <Field label="Full Name" htmlFor="name" required>
               <Input
                 id="name"
@@ -200,22 +215,14 @@ export default function CompleteProfile() {
             </Field>
 
             <Field label="College" htmlFor="college" required>
-              <Select value={college} onValueChange={setCollege}>
-                <SelectTrigger id="college" className="h-12 rounded-xl text-base">
-                  <SelectValue placeholder={collegesLoading ? "Loading colleges…" : "Select your college"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {colleges.map((c) => (
-                    <SelectItem key={c} value={c}>{c}</SelectItem>
-                  ))}
-                  {colleges.length === 0 && !collegesLoading && (
-                    <SelectItem value="Sphoorthy Engineering College" disabled>
-                      Sphoorthy Engineering College
-                    </SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+              <Input id="college" value={college} onChange={(event) => setCollege(event.target.value)} placeholder="Your college name" className="h-12 rounded-xl text-base" readOnly={isFirstTime && requestedRole === "student" && !!codeCollege} />
             </Field>
+
+            {(requestedRole === "admin" || !isFirstTime) && (
+              <Field label="College address / location" htmlFor="college-location" required={requestedRole === "admin"}>
+                <Input id="college-location" value={collegeLocation} onChange={(event) => setCollegeLocation(event.target.value)} placeholder="Campus address, town, district" className="h-12 rounded-xl text-base" />
+              </Field>
+            )}
 
             {error && (
               <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
@@ -246,7 +253,7 @@ export default function CompleteProfile() {
             >
               Sign out
             </button>
-          </form>
+          </form>}
         </div>
       </main>
     </div>

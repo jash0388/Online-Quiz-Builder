@@ -43,12 +43,21 @@ export interface CandidateInfo {
   college: string;
 }
 
+export interface CapturedExamLocation {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  capturedAt: string;
+}
+
 export interface ExamSession {
   examId: string;
   examTitle: string;
   duration: number;
   maxViolations: number;
   userId: string;
+  code: string;
+  location: CapturedExamLocation;
   candidate: CandidateInfo;
 }
 
@@ -67,6 +76,8 @@ export interface ExamSubmissionRow {
   status: string | null;
   submitted_at: string | null;
   exam_title: string | null;
+  exam_code?: string | null;
+  code_owner_email?: string | null;
   student_phone: string | null;
   father_name: string | null;
   father_phone: string | null;

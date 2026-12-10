@@ -12,27 +12,23 @@ create table if not exists public.student_profiles (
   father_name  text not null,
   father_phone text not null,
   college      text not null default 'Sphoorthy Engineering College',
+  college_location text,
+  requested_role text not null default 'student',
+  is_approved boolean not null default false,
   completed_at timestamptz not null default now(),
   updated_at   timestamptz not null default now()
 );
 
+alter table public.student_profiles
+  add column if not exists college_location text,
+  add column if not exists requested_role text not null default 'student',
+  add column if not exists is_approved boolean not null default false;
+
 alter table public.student_profiles enable row level security;
 
--- Permissive policies (matches the rest of this client-only app's pattern).
--- For stronger security, move profile mutations behind a server that verifies
--- a Firebase ID token before using the Supabase service-role key.
+-- Profile access is routed through the token-verifying server endpoint.
 drop policy if exists "profiles_anon_select" on public.student_profiles;
-create policy "profiles_anon_select"
-  on public.student_profiles for select to anon using (true);
-
 drop policy if exists "profiles_anon_insert" on public.student_profiles;
-create policy "profiles_anon_insert"
-  on public.student_profiles for insert to anon with check (true);
-
 drop policy if exists "profiles_anon_update" on public.student_profiles;
-create policy "profiles_anon_update"
-  on public.student_profiles for update to anon using (true) with check (true);
-
 drop policy if exists "profiles_anon_delete" on public.student_profiles;
-create policy "profiles_anon_delete"
-  on public.student_profiles for delete to anon using (true);
+revoke all on public.student_profiles from anon, authenticated;

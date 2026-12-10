@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
-import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/useAuth";
+import { secureRequest } from "@/lib/secureApi";
 
 export interface StudentProfile {
   uid: string;
@@ -12,6 +12,8 @@ export interface StudentProfile {
   father_phone: string;
   college: string;
   is_approved: boolean;
+  requested_role: "student" | "admin";
+  college_location: string | null;
   completed_at?: string;
   updated_at?: string;
 }
@@ -34,17 +36,13 @@ export function useProfile(): ProfileState {
       return;
     }
     setLoading(true);
-    const { data, error } = await supabase
-      .from("student_profiles")
-      .select("*")
-      .eq("uid", user.uid)
-      .maybeSingle();
-    if (error) {
+    try {
+      const { profile: data } = await secureRequest<{ profile: StudentProfile | null }>("get-profile");
+      setProfile(data);
+    } catch (error) {
       // eslint-disable-next-line no-console
-      console.warn("profile lookup failed:", error.message);
+      console.warn("profile lookup failed:", error instanceof Error ? error.message : error);
       setProfile(null);
-    } else {
-      setProfile((data as StudentProfile) ?? null);
     }
     setLoading(false);
   }, [user]);
@@ -58,11 +56,10 @@ export function useProfile(): ProfileState {
 }
 
 export async function saveProfile(p: StudentProfile) {
-  return supabase.from("student_profiles").upsert(
-    {
-      ...p,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "uid" },
-  );
+  try {
+    await secureRequest("save-profile", { profile: p });
+    return { error: null };
+  } catch (error) {
+    return { error: { message: error instanceof Error ? error.message : "Unable to save profile." } };
+  }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import eapcetQuestions from "@/data/eapcet-2025-shift2.json";
 import shift1Data from "@/data/eapcet-shift1.json";
 import { useAuth } from "@/lib/useAuth";
 import { signInWithGoogle, signOut } from "@/lib/firebase";
+import { secureRequest } from "@/lib/secureApi";
 import ImagePicker from "@/components/ImagePicker";
 
 interface AdminRow {
@@ -27,6 +28,17 @@ interface AdminRow {
   college: string | null;
   created_at?: string | null;
   added_by?: string | null;
+  college_location?: string | null;
+}
+
+interface ExamLocationRow {
+  submission_id: string;
+  latitude: number;
+  longitude: number;
+  accuracy_m: number;
+  captured_at: string;
+  ip_address: string | null;
+  device_token: string | null;
 }
 
 export default function Admin() {
@@ -106,13 +118,23 @@ function AdminPanel({
   userEmail: string;
 }) {
   const [, navigate] = useLocation();
-  const [tab, setTab] = useState<"questions" | "submissions" | "admins" | "students">("questions");
+  const [tab, setTab] = useState<"questions" | "submissions" | "admins" | "students" | "codes">("questions");
   const [exams, setExams] = useState<Exam[]>([]);
   const [selectedExam, setSelectedExam] = useState<string | null>(null);
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [subs, setSubs] = useState<ExamSubmissionRow[]>([]);
   const [students, setStudents] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [codeQuantity, setCodeQuantity] = useState("100");
+  const [generatedCodes, setGeneratedCodes] = useState<string[]>([]);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [locations, setLocations] = useState<Record<string, ExamLocationRow | null>>({});
+  const [ownerEmails, setOwnerEmails] = useState<string[]>([]);
+  const [ownerFilter, setOwnerFilter] = useState("");
+  const [locationErrors, setLocationErrors] = useState<Record<string, string>>({});
+  const [locationLoading, setLocationLoading] = useState<Record<string, boolean>>({});
+  const [approvalRoles, setApprovalRoles] = useState<Record<string, "student" | "admin">>({});
+  const isHeadAdmin = userEmail.toLowerCase() === "jashwanth038@gmail.com";
 
   // New exam form
   const [newTitle, setNewTitle] = useState("");
@@ -152,26 +174,27 @@ function AdminPanel({
     setQuestions((data ?? []) as ExamQuestion[]);
   }
   async function loadSubmissions(examId: string) {
-    let query = supabase
-      .from("exam_submissions")
-      .select("*")
-      .eq("exam_id", examId);
-
-    // Filter by college if not a super admin
-    if (!isSuperAdmin && currentAdmin.college) {
-      query = query.eq("college", currentAdmin.college);
+    try {
+      const data = await secureRequest<{ submissions: ExamSubmissionRow[]; ownerEmails: string[] }>("admin-exam-submissions", {
+        examId,
+        ...(isHeadAdmin && ownerFilter ? { ownerEmail: ownerFilter } : {}),
+      });
+      setSubs(data.submissions ?? []);
+      setOwnerEmails(data.ownerEmails ?? []);
+    } catch (error) {
+      setSubs([]);
+      setOwnerEmails([]);
+      console.error("submission lookup failed:", error);
     }
-
-    const { data } = await query.order("submitted_at", { ascending: false });
-    setSubs((data ?? []) as ExamSubmissionRow[]);
   }
   async function loadStudents() {
-    let query = supabase.from("student_profiles").select("*");
-    if (!isSuperAdmin && currentAdmin.college) {
-      query = query.eq("college", currentAdmin.college);
+    try {
+      const { students: data } = await secureRequest<{ students: any[] }>("admin-students");
+      setStudents(data ?? []);
+    } catch (error) {
+      console.error("student lookup failed:", error);
+      setStudents([]);
     }
-    const { data } = await query.order("name");
-    setStudents(data ?? []);
   }
 
   useEffect(() => {
@@ -196,7 +219,7 @@ function AdminPanel({
         },
         (payload) => {
           const newSub = payload.new as ExamSubmissionRow;
-          setSubs((prev) => [newSub, ...prev]);
+          loadSubmissions(selectedExam);
         },
       )
       .subscribe();
@@ -204,7 +227,7 @@ function AdminPanel({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [selectedExam]);
+  }, [selectedExam, ownerFilter]);
 
   // Load students whenever the Students tab is opened (independent of exam selection)
   useEffect(() => {
@@ -222,6 +245,7 @@ function AdminPanel({
         duration_minutes: newDuration,
         max_violations: newMaxViol,
         is_active: true,
+        created_by: userEmail.toLowerCase(),
         allowed_colleges: newColleges.length > 0 ? newColleges : null,
       })
       .select()
@@ -500,6 +524,8 @@ function AdminPanel({
       "Student Name",
       "Roll Number",
       "Student Phone",
+      "Exam Code",
+      "Code Owner Email",
       "Father Name",
       "Father Phone",
       "College",
@@ -543,6 +569,8 @@ function AdminPanel({
         s.student_name ?? "",
         s.roll_number ?? "",
         s.student_phone ?? "",
+        s.exam_code ?? "",
+        s.code_owner_email ?? "",
         s.father_name ?? "",
         s.father_phone ?? "",
         candidate?.college ?? "",
@@ -583,17 +611,15 @@ function AdminPanel({
   }
 
   async function deleteSubmission(id: string) {
+    if (!isHeadAdmin) return;
     if (!confirm("Delete this submission? This cannot be undone.")) return;
-    const { error } = await supabase
-      .from("exam_submissions")
-      .delete()
-      .eq("id", id);
-    if (error) return alert(error.message);
+    try { await secureRequest("delete-exam-submissions", { submissionId: id }); }
+    catch (error) { return alert(error instanceof Error ? error.message : "Unable to delete submission."); }
     if (selectedExam) loadSubmissions(selectedExam);
   }
 
   async function deleteAllSubmissions() {
-    if (!selectedExam) return;
+    if (!selectedExam || !isHeadAdmin) return;
     const exam = exams.find((e) => e.id === selectedExam);
     if (subs.length === 0) {
       alert("No submissions to delete.");
@@ -606,35 +632,78 @@ function AdminPanel({
     )
       return;
     setBusy(true);
-    const { error } = await supabase
-      .from("exam_submissions")
-      .delete()
-      .eq("exam_id", selectedExam);
+    try { await secureRequest("delete-exam-submissions", { examId: selectedExam }); }
+    catch (error) { setBusy(false); return alert(error instanceof Error ? error.message : "Unable to delete submissions."); }
     setBusy(false);
-    if (error) return alert(error.message);
     loadSubmissions(selectedExam);
   }
 
-  async function approveStudent(uid: string) {
+  async function approveStudent(uid: string, role: "student" | "admin") {
     setBusy(true);
-    const { error } = await supabase
-      .from("student_profiles")
-      .update({ is_approved: true })
-      .eq("uid", uid);
+    let error: Error | null = null;
+    try {
+      await secureRequest("approve-profile", { uid, role });
+    } catch (err) {
+      error = err instanceof Error ? err : new Error("Unable to approve this account.");
+    }
     setBusy(false);
     if (error) return alert(error.message);
     loadStudents();
   }
 
+  async function createAccessCodes() {
+    if (!selectedExam) return;
+    setBusy(true);
+    setCodeError(null);
+    setGeneratedCodes([]);
+    try {
+      const result = await secureRequest<{ codes: string[] }>("create-codes", {
+        examId: selectedExam,
+        quantity: Number(codeQuantity),
+      });
+      setGeneratedCodes(result.codes);
+    } catch (err) {
+      setCodeError(err instanceof Error ? err.message : "Unable to create codes.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadAccessCodes() {
+    if (!generatedCodes.length) return;
+    const exam = exams.find((item) => item.id === selectedExam);
+    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const csv = ["Exam,Code", ...generatedCodes.map((code) => `${quote(exam?.title ?? "Exam")},${quote(code)}`)].join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${(exam?.title ?? "exam").replace(/[^a-z0-9_-]+/gi, "_")}_codes.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function loadLocation(submissionId: string) {
+    setLocationLoading((prev) => ({ ...prev, [submissionId]: true }));
+    setLocationErrors((prev) => ({ ...prev, [submissionId]: "" }));
+    try {
+      const result = await secureRequest<{ location: ExamLocationRow | null }>("get-location", { submissionId });
+      setLocations((prev) => ({ ...prev, [submissionId]: result.location }));
+    } catch (err) {
+      setLocationErrors((prev) => ({ ...prev, [submissionId]: err instanceof Error ? err.message : "Unable to load location." }));
+    } finally {
+      setLocationLoading((prev) => ({ ...prev, [submissionId]: false }));
+    }
+  }
+
   async function deleteStudent(uid: string) {
+    if (!isHeadAdmin) return;
     if (!confirm("Delete this student profile?")) return;
     setBusy(true);
-    const { error } = await supabase
-      .from("student_profiles")
-      .delete()
-      .eq("uid", uid);
+    let error: unknown = null;
+    try { await secureRequest("delete-profile", { uid }); }
+    catch (err) { error = err; }
     setBusy(false);
-    if (error) return alert(error.message);
+    if (error) return alert(error instanceof Error ? error.message : "Unable to delete profile.");
     loadStudents();
   }
 
@@ -700,7 +769,7 @@ function AdminPanel({
                   }`}
                 >
                   <button
-                    onClick={() => setSelectedExam(e.id)}
+                    onClick={() => { setSelectedExam(e.id); setOwnerFilter(""); setLocations({}); }}
                     className="text-left w-full"
                   >
                     <div className="font-semibold">{e.title}</div>
@@ -857,7 +926,14 @@ function AdminPanel({
             >
               Students{students.length > 0 ? ` (${students.length})` : ""}
             </Button>
-            {isSuperAdmin && (
+            <Button
+              variant={tab === "codes" ? "default" : "outline"}
+              onClick={() => setTab("codes")}
+              size="sm"
+            >
+              Exam Codes
+            </Button>
+            {isHeadAdmin && (
               <Button
                 variant={tab === "admins" ? "default" : "outline"}
                 onClick={() => setTab("admins")}
@@ -868,17 +944,17 @@ function AdminPanel({
             )}
           </div>
 
-          {tab === "admins" && isSuperAdmin && (
+          {tab === "admins" && isHeadAdmin && (
             <AdminsManager currentUserEmail={userEmail} />
           )}
 
-          {tab !== "admins" && tab !== "students" && !selectedExam && (
+          {tab !== "admins" && tab !== "students" && tab !== "codes" && !selectedExam && (
             <Card className="p-8 text-center text-muted-foreground text-sm">
               Select an exam to manage questions and view submissions.
             </Card>
           )}
 
-          {selectedExam && tab !== "admins" && tab !== "students" && (
+          {selectedExam && tab !== "admins" && tab !== "students" && tab !== "codes" && (
             <>
 
               {tab === "questions" && (
@@ -1053,6 +1129,15 @@ function AdminPanel({
                       Submissions ({subs.length})
                     </h3>
                     <div className="flex items-center gap-2">
+                      {isHeadAdmin && ownerEmails.length > 0 && (
+                        <Select value={ownerFilter || "all_admins"} onValueChange={(value) => setOwnerFilter(value === "all_admins" ? "" : value)}>
+                          <SelectTrigger className="h-9 w-56 text-xs"><SelectValue placeholder="All code creators" /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all_admins">All code creators</SelectItem>
+                            {ownerEmails.map((email) => <SelectItem key={email} value={email}>{email}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      )}
                       <Button
                         size="sm"
                         onClick={downloadCSV}
@@ -1061,7 +1146,7 @@ function AdminPanel({
                       >
                         Download CSV
                       </Button>
-                      <Button
+                      {isHeadAdmin && <Button
                         size="sm"
                         variant="outline"
                         onClick={deleteAllSubmissions}
@@ -1069,7 +1154,7 @@ function AdminPanel({
                         className="text-destructive border-destructive/30"
                       >
                         Delete All
-                      </Button>
+                      </Button>}
                     </div>
                   </div>
                   <div className="overflow-x-auto">
@@ -1078,18 +1163,22 @@ function AdminPanel({
                         <tr className="text-left border-b">
                           <th className="py-2 pr-3">Student</th>
                           <th className="py-2 pr-3">Roll</th>
+                          <th className="py-2 pr-3">Code owner</th>
                           <th className="py-2 pr-3">Score</th>
                           <th className="py-2 pr-3">Violations</th>
                           <th className="py-2 pr-3">Time</th>
                           <th className="py-2 pr-3">Submitted</th>
+                          {isHeadAdmin && <th className="py-2 pr-3">Private location</th>}
                           <th className="py-2 pr-3"></th>
                         </tr>
                       </thead>
                       <tbody>
                         {subs.map((s) => (
-                          <tr key={s.id} className="border-b hover:bg-accent/30">
+                          <Fragment key={s.id}>
+                          <tr className="border-b hover:bg-accent/30">
                             <td className="py-2 pr-3">{s.student_name ?? "—"}</td>
                             <td className="py-2 pr-3">{s.roll_number ?? "—"}</td>
+                            <td className="py-2 pr-3 text-xs">{s.code_owner_email ?? "—"}</td>
                             <td className="py-2 pr-3 font-semibold">
                               {s.score ?? 0} / {s.total_marks ?? 0}
                             </td>
@@ -1107,7 +1196,25 @@ function AdminPanel({
                                 ? new Date(s.submitted_at).toLocaleString()
                                 : "—"}
                             </td>
-                            <td className="py-2 pr-3">
+                            {isHeadAdmin && (
+                              <td className="py-2 pr-3">
+                                <Button variant="outline" size="sm" disabled={locationLoading[s.id]} onClick={() => loadLocation(s.id)} className="h-7 text-xs">
+                                  {locationLoading[s.id] ? "Loading…" : locations[s.id] ? "Refresh" : "View"}
+                                </Button>
+                                {locations[s.id] && (
+                                  <div className="mt-1 text-[10px] leading-relaxed text-slate-600 min-w-40">
+                                    <a className="text-blue-700 underline" target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${locations[s.id]!.latitude},${locations[s.id]!.longitude}`}>
+                                      {locations[s.id]!.latitude.toFixed(6)}, {locations[s.id]!.longitude.toFixed(6)}
+                                    </a>
+                                    <div>Accuracy ±{Math.round(locations[s.id]!.accuracy_m)} m · {new Date(locations[s.id]!.captured_at).toLocaleString()}</div>
+                                    <div>IP: {locations[s.id]!.ip_address || "—"}</div>
+                                    <div>Device token: {locations[s.id]!.device_token || "—"}</div>
+                                  </div>
+                                )}
+                                {locationErrors[s.id] && <div role="alert" className="mt-1 text-[10px] text-red-700">{locationErrors[s.id]}</div>}
+                              </td>
+                            )}
+                            {isHeadAdmin && <td className="py-2 pr-3">
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -1116,12 +1223,13 @@ function AdminPanel({
                               >
                                 Delete
                               </Button>
-                            </td>
+                            </td>}
                           </tr>
+                          </Fragment>
                         ))}
                         {subs.length === 0 && (
                           <tr>
-                            <td colSpan={7} className="py-4 text-center text-xs text-muted-foreground">
+                            <td colSpan={isHeadAdmin ? 9 : 8} className="py-4 text-center text-xs text-muted-foreground">
                               No submissions yet.
                             </td>
                           </tr>
@@ -1133,6 +1241,43 @@ function AdminPanel({
               )}
 
             </>
+          )}
+
+          {tab === "codes" && (
+            <Card className="p-4 space-y-4">
+              <div>
+                <h3 className="font-semibold">Create exam codes</h3>
+                <p className="text-xs text-muted-foreground mt-1">Each code is six uppercase letters or numbers, works for one student account, and is disabled when its exam is turned off. Download the CSV when it is created; the codes are shown only once.</p>
+              </div>
+              {!selectedExam ? (
+                <p className="text-sm text-amber-700 bg-amber-50 rounded-lg p-3">Select an exam from the list first.</p>
+              ) : (
+                <>
+                  <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
+                    <div className="flex-1">
+                      <Label htmlFor="code-quantity">Number of codes (1–10,000)</Label>
+                      <Input id="code-quantity" type="number" min={1} max={10000} step={1} value={codeQuantity} onChange={(event) => setCodeQuantity(event.target.value)} className="mt-1" />
+                    </div>
+                    <Button onClick={createAccessCodes} disabled={busy || !Number.isInteger(Number(codeQuantity)) || Number(codeQuantity) < 1 || Number(codeQuantity) > 10000}>
+                      {busy ? "Creating…" : "Create codes"}
+                    </Button>
+                  </div>
+                  {codeError && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-lg p-3">{codeError}</p>}
+                  {generatedCodes.length > 0 && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-medium text-green-800">Created {generatedCodes.length} codes for {exams.find((item) => item.id === selectedExam)?.title}.</p>
+                        <Button size="sm" onClick={downloadAccessCodes}>Download Excel CSV</Button>
+                      </div>
+                      <div className="max-h-64 overflow-y-auto rounded-lg border bg-slate-50 p-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {generatedCodes.map((code) => <code key={code} className="font-mono text-sm">{code}</code>)}
+                      </div>
+                      <p className="text-xs text-amber-700">Save this file now. Codes cannot be retrieved or downloaded again after leaving this page.</p>
+                    </div>
+                  )}
+                </>
+              )}
+            </Card>
           )}
 
           {tab === "students" && (
@@ -1173,17 +1318,29 @@ function AdminPanel({
                         </td>
                         <td className="py-3 pr-3">
                           <div className="flex items-center gap-2">
-                            {!s.is_approved && (
+                            {isHeadAdmin && !s.is_approved && (
+                              <Select
+                                value={approvalRoles[s.uid] ?? (s.requested_role === "admin" ? "admin" : "student")}
+                                onValueChange={(value: "student" | "admin") => setApprovalRoles((prev) => ({ ...prev, [s.uid]: value }))}
+                              >
+                                <SelectTrigger className="h-7 w-28 text-xs"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="student">User</SelectItem>
+                                  <SelectItem value="admin">Admin</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            )}
+                            {isHeadAdmin && !s.is_approved && (
                               <Button
                                 size="sm"
-                                onClick={() => approveStudent(s.uid)}
+                                onClick={() => approveStudent(s.uid, approvalRoles[s.uid] ?? (s.requested_role === "admin" ? "admin" : "student"))}
                                 disabled={busy}
                                 className="bg-green-600 hover:bg-green-700 h-7 text-xs"
                               >
-                                Approve
+                                Approve as {approvalRoles[s.uid] === "admin" || (!approvalRoles[s.uid] && s.requested_role === "admin") ? "Admin" : "User"}
                               </Button>
                             )}
-                            <Button
+                            {isHeadAdmin && <Button
                               variant="outline"
                               size="sm"
                               onClick={() => deleteStudent(s.uid)}
@@ -1191,7 +1348,7 @@ function AdminPanel({
                               className="text-destructive border-destructive/30 h-7 text-xs"
                             >
                               Delete
-                            </Button>
+                            </Button>}
                           </div>
                         </td>
                       </tr>
@@ -1219,22 +1376,21 @@ function AdminsManager({ currentUserEmail }: { currentUserEmail: string }) {
   const [loading, setLoading] = useState(true);
   const [newEmail, setNewEmail] = useState("");
   const [newCollege, setNewCollege] = useState("");
-  const [newSuper, setNewSuper] = useState(false);
+  const [newCollegeLocation, setNewCollegeLocation] = useState("");
+  const [locationDrafts, setLocationDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
     setError(null);
-    const { data, error } = await supabase
-      .from("admins")
-      .select("email, is_super, college, created_at, added_by")
-      .order("created_at", { ascending: true });
-    if (error) {
-      setError(error.message);
+    try {
+      const { admins: data } = await secureRequest<{ admins: AdminRow[] }>("admin-list");
+      setAdmins(data ?? []);
+      setLocationDrafts(Object.fromEntries((data ?? []).map((row) => [row.email, row.college_location ?? ""])));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Unable to load admins.");
       setAdmins([]);
-    } else {
-      setAdmins((data ?? []) as AdminRow[]);
     }
     setLoading(false);
   }
@@ -1245,26 +1401,34 @@ function AdminsManager({ currentUserEmail }: { currentUserEmail: string }) {
 
   async function addAdmin() {
     const email = newEmail.trim().toLowerCase();
-    if (!email || !email.includes("@")) {
-      setError("Please enter a valid email.");
+    if (!email || !email.includes("@") || !newCollege.trim() || !newCollegeLocation.trim()) {
+      setError("Enter a valid email, college name, and college location.");
       return;
     }
     setBusy(true);
     setError(null);
-    const { error } = await supabase.from("admins").insert({
-      email,
-      is_super: newSuper,
-      college: newCollege.trim() || null,
-      added_by: currentUserEmail,
-    });
+    let error: unknown = null;
+    try { await secureRequest("add-admin", { email, college: newCollege.trim(), collegeLocation: newCollegeLocation.trim() }); }
+    catch (err) { error = err; }
     setBusy(false);
     if (error) {
-      setError(error.message);
+      setError(error instanceof Error ? error.message : "Unable to add admin.");
       return;
     }
     setNewEmail("");
     setNewCollege("");
-    setNewSuper(false);
+    setNewCollegeLocation("");
+    load();
+  }
+
+  async function saveCollegeLocation(email: string) {
+    setBusy(true);
+    setError(null);
+    let error: unknown = null;
+    try { await secureRequest("set-admin-location", { email, collegeLocation: locationDrafts[email]?.trim() || "" }); }
+    catch (err) { error = err; }
+    setBusy(false);
+    if (error) { setError(error instanceof Error ? error.message : "Unable to save location."); return; }
     load();
   }
 
@@ -1275,10 +1439,12 @@ function AdminsManager({ currentUserEmail }: { currentUserEmail: string }) {
     }
     if (!confirm(`Revoke admin access for ${email}?`)) return;
     setBusy(true);
-    const { error } = await supabase.from("admins").delete().eq("email", email);
+    let error: unknown = null;
+    try { await secureRequest("remove-admin", { email }); }
+    catch (err) { error = err; }
     setBusy(false);
     if (error) {
-      alert(error.message);
+      alert(error instanceof Error ? error.message : "Unable to revoke admin access.");
       return;
     }
     load();
@@ -1290,13 +1456,12 @@ function AdminsManager({ currentUserEmail }: { currentUserEmail: string }) {
       return;
     }
     setBusy(true);
-    const { error } = await supabase
-      .from("admins")
-      .update({ is_super: !row.is_super })
-      .eq("email", row.email);
+    let error: unknown = null;
+    try { await secureRequest("set-admin-super", { email: row.email, isSuper: !row.is_super }); }
+    catch (err) { error = err; }
     setBusy(false);
     if (error) {
-      alert(error.message);
+      alert(error instanceof Error ? error.message : "Unable to change admin role.");
       return;
     }
     load();
@@ -1308,7 +1473,7 @@ function AdminsManager({ currentUserEmail }: { currentUserEmail: string }) {
         <h3 className="font-semibold">Manage Admins</h3>
         <p className="text-xs text-muted-foreground mt-0.5">
           Add Google email addresses for principals and invigilators.
-          Super-admins can manage other admins; regular admins can only manage exams and submissions.
+The head admin controls account access and admin roles.
         </p>
       </div>
 
@@ -1329,13 +1494,15 @@ function AdminsManager({ currentUserEmail }: { currentUserEmail: string }) {
             onChange={(e) => setNewCollege(e.target.value)}
             className="flex-1 h-10"
           />
-          <label className="flex items-center gap-2 text-xs px-2">
-            <Switch checked={newSuper} onCheckedChange={setNewSuper} />
-            <span>Super-admin</span>
-          </label>
+          <Input
+            placeholder="College address / location"
+            value={newCollegeLocation}
+            onChange={(e) => setNewCollegeLocation(e.target.value)}
+            className="flex-1 h-10"
+          />
           <Button
             onClick={addAdmin}
-            disabled={busy || !newEmail.trim()}
+            disabled={busy || !newEmail.trim() || !newCollege.trim() || !newCollegeLocation.trim()}
             className="bg-primary hover:bg-primary/90"
           >
             Add
@@ -1378,6 +1545,16 @@ function AdminsManager({ currentUserEmail }: { currentUserEmail: string }) {
                       {a.is_super ? "Super-admin" : "Admin"}
                       {a.college && ` · ${a.college}`}
                       {a.added_by && ` · added by ${a.added_by}`}
+                    </div>
+                    <div className="mt-2 flex gap-2">
+                      <Input
+                        aria-label={`College location for ${a.email}`}
+                        placeholder="College address / location"
+                        value={locationDrafts[a.email] ?? ""}
+                        onChange={(event) => setLocationDrafts((prev) => ({ ...prev, [a.email]: event.target.value }))}
+                        className="h-8 text-xs"
+                      />
+                      <Button size="sm" variant="outline" onClick={() => saveCollegeLocation(a.email)} disabled={busy || !locationDrafts[a.email]?.trim()} className="h-8 text-xs">Save location</Button>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

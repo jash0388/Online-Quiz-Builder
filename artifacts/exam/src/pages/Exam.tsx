@@ -8,16 +8,7 @@ import SphnWatermark from "@/components/SphnWatermark";
 import { Button } from "@/components/ui/button";
 import sphnLogo from "@assets/image_1777100399723.png";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { secureRequest } from "@/lib/secureApi";
 import {
   Drawer,
   DrawerContent,
@@ -95,7 +86,6 @@ export default function Exam() {
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<number>(Date.now());
   const [submitting, setSubmitting] = useState(false);
-  const [showSubmitDialog, setShowSubmitDialog] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const submitGuard = useRef(false);
@@ -328,51 +318,34 @@ export default function Exam() {
     submitGuard.current = true;
     setSubmitting(true);
     try {
-      let score = 0, total = 0, attempted = 0, correct = 0;
+      let attempted = 0;
       for (const q of questions) {
-        total += Number(q.marks);
         const ans = answers[q.id];
-        if (ans !== undefined && ans !== "") {
-          attempted++;
-          if (ans === q.correct_answer) { score += Number(q.marks); correct++; }
-        }
+        if (ans !== undefined && ans !== "") attempted++;
       }
-      const wrong = attempted - correct;
-      const notAttempted = questions.length - attempted;
       const timeUsed = Math.floor((Date.now() - startedAt) / 1000);
-      const studentAnswers = { __candidate__: s.candidate, ...answers };
-
-      const { error } = await supabase
-        .from("exam_submissions")
-        .insert({
-          exam_id: s.examId, user_id: s.userId,
-          student_name: s.candidate.student_name,
-          roll_number: s.candidate.roll_number,
-          student_phone: s.candidate.student_phone,
-          father_name: s.candidate.father_name,
-          father_phone: s.candidate.father_phone,
-          college: s.candidate.college,
-          answers, student_answers: studentAnswers, score,
-          total_marks: total, violations: 0,
-          time_used_seconds: timeUsed, status: "completed",
-          submitted_at: new Date().toISOString(),
-          exam_title: s.examTitle,
-        })
-        .select()
-        .single();
-      if (error) throw error;
+      const result = await secureRequest<{ score: number; total: number; correct: number; attempted: number }>("submit-exam", {
+        examId: s.examId,
+        code: s.code,
+        location: s.location,
+        deviceToken: localStorage.getItem("quiz:device-token"),
+        answers,
+        timeUsedSeconds: timeUsed,
+        violations: 0,
+      });
+      attempted = result.attempted;
+      const wrong = attempted - result.correct;
+      const notAttempted = questions.length - attempted;
 
       localStorage.removeItem(`exam:state:${s.examId}:${s.userId}`);
-      const stats = { score, total, attempted, correct, wrong, notAttempted };
+      const stats = { score: result.score, total: result.total, attempted, correct: result.correct, wrong, notAttempted };
       setResultStats(stats);
       sessionStorage.setItem("exam:lastResult", JSON.stringify(stats));
       setIsFinished(true);
       setSubmitting(false);
-      setShowSubmitDialog(false);
     } catch (err) {
       const msg = formatSubmitError(err);
       console.error("Exam submission failed:", err);
-      setShowSubmitDialog(false);
       setTimeout(() => alert("Submission failed: " + msg), 50);
       submitGuard.current = false;
       setSubmitting(false);
@@ -647,7 +620,7 @@ export default function Exam() {
                   </span>
                 </button>
               </div>
-              {/* Bottom row: Save & Next + Submit */}
+              {/* Bottom row: navigation only; the timer submits automatically. */}
               <div className="flex gap-2">
                 <Button
                   type="button"
@@ -655,14 +628,6 @@ export default function Exam() {
                   className="flex-1 h-12 text-sm font-bold rounded-xl bg-[#1e3a8a] hover:bg-[#1e40af] text-white shadow-md"
                 >
                   Save & Next →
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => setShowSubmitDialog(true)}
-                  disabled={submitting}
-                  className="h-12 px-4 text-sm font-bold rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white shadow-md"
-                >
-                  Submit
                 </Button>
               </div>
             </div>
@@ -752,64 +717,9 @@ export default function Exam() {
                 answers={answers}
               />
             </div>
-            {!isFinished && (
-              <div className="p-4 border-t border-slate-200">
-                <Button
-                  type="button"
-                  onClick={() => { setPaletteOpen(false); setShowSubmitDialog(true); }}
-                  disabled={submitting}
-                  className="w-full h-12 text-sm font-bold rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white"
-                >
-                  {submitting ? "Submitting..." : "Submit Test"}
-                </Button>
-              </div>
-            )}
           </DrawerContent>
         </Drawer>
 
-        {/* ── SUBMIT DIALOG ── */}
-        <AlertDialog open={showSubmitDialog} onOpenChange={setShowSubmitDialog}>
-          <AlertDialogContent className="mx-4 rounded-2xl">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Submit Test?</AlertDialogTitle>
-              <AlertDialogDescription asChild>
-                <div className="space-y-1 text-sm mt-2">
-                  <div className="grid grid-cols-2 gap-2 text-center">
-                    <div className="bg-green-50 rounded-xl p-3">
-                      <div className="text-2xl font-bold text-green-700">{counts.answered + counts.answeredMarked}</div>
-                      <div className="text-xs text-green-600">Answered</div>
-                    </div>
-                    <div className="bg-red-50 rounded-xl p-3">
-                      <div className="text-2xl font-bold text-red-700">{counts.notAnswered}</div>
-                      <div className="text-xs text-red-600">Not Answered</div>
-                    </div>
-                    <div className="bg-slate-50 rounded-xl p-3">
-                      <div className="text-2xl font-bold text-slate-700">{counts.notVisited}</div>
-                      <div className="text-xs text-slate-500">Not Visited</div>
-                    </div>
-                    <div className="bg-purple-50 rounded-xl p-3">
-                      <div className="text-2xl font-bold text-purple-700">{counts.marked}</div>
-                      <div className="text-xs text-purple-600">Marked for Review</div>
-                    </div>
-                  </div>
-                  <p className="pt-2 text-center text-slate-500">You cannot change answers after submission.</p>
-                </div>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="flex-col gap-2 sm:flex-row">
-              <AlertDialogCancel disabled={submitting} className="flex-1 h-11 rounded-xl">
-                Continue Test
-              </AlertDialogCancel>
-              <AlertDialogAction
-                onClick={(e) => { e.preventDefault(); handleSubmit(); }}
-                disabled={submitting}
-                className="flex-1 h-11 rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white font-bold"
-              >
-                {submitting ? "Submitting..." : "Yes, Submit"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
       </div>
     </ErrorBoundary>
   );

@@ -12,10 +12,6 @@ import { useProfile } from "@/lib/useProfile";
 
 type Step = "details" | "general" | "other";
 
-function makeUserId() {
-  return "stud-" + Math.random().toString(36).slice(2, 10) + "-" + Math.random().toString(36).slice(2, 10);
-}
-
 export default function Instructions() {
   const params = useParams<{ examId: string }>();
   const [, navigate] = useLocation();
@@ -34,11 +30,15 @@ export default function Instructions() {
 
   const { loading: authLoading, user } = useAuth();
   const { loading: profileLoading, profile } = useProfile();
+  let codeAccess: { examId: string; code: string; college: string; collegeLocation: string | null; location: ExamSession["location"] } | null = null;
+  try { codeAccess = JSON.parse(sessionStorage.getItem("quiz:access") || "null"); } catch { codeAccess = null; }
 
   useEffect(() => {
     if (authLoading || profileLoading) return;
     if (!user) { navigate("/"); return; }
+    if (!codeAccess?.code || codeAccess.examId !== params.examId || !codeAccess.location) { navigate("/"); return; }
     if (!profile) { navigate("/complete-profile"); return; }
+    if (!profile.is_approved) { navigate("/exams"); return; }
     if (!studentName) setStudentName(profile.name);
     if (!rollNumber) setRollNumber(profile.roll_number);
     if (!studentPhone) setStudentPhone(profile.phone);
@@ -46,7 +46,7 @@ export default function Instructions() {
     if (!fatherPhone) setFatherPhone(profile.father_phone);
     if (profile.college) setCollege(profile.college);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, profileLoading, user, profile, navigate]);
+  }, [authLoading, profileLoading, user, profile, navigate, params.examId]);
 
   useEffect(() => {
     (async () => {
@@ -78,12 +78,18 @@ export default function Instructions() {
     setError(null);
     if (!exam) return;
     if (!agreed) { setError("Please confirm you have read the instructions."); return; }
+    if (!user || !codeAccess?.code || !codeAccess.location || codeAccess.examId !== exam.id) {
+      setError("Return to the exam code page and confirm your location before starting.");
+      return;
+    }
     const session: ExamSession = {
       examId: exam.id,
       examTitle: exam.title,
       duration: exam.duration_minutes,
       maxViolations: exam.max_violations ?? 5,
-      userId: makeUserId(),
+      userId: user.uid,
+      code: codeAccess.code,
+      location: codeAccess.location,
       candidate: {
         student_name: studentName.trim(),
         roll_number: rollNumber.trim(),
@@ -134,6 +140,14 @@ export default function Instructions() {
       </div>
 
       <main className="flex-1 px-4 py-5 max-w-xl w-full mx-auto overflow-y-auto">
+        {codeAccess && (
+          <div className="mb-4 rounded-2xl border border-blue-100 bg-blue-50 p-4">
+            <div className="text-[10px] uppercase font-semibold tracking-wide text-blue-700">You are entering under</div>
+            <div className="font-bold text-slate-900 mt-1">{codeAccess.college}</div>
+            {codeAccess.collegeLocation && <div className="text-sm text-slate-600">{codeAccess.collegeLocation}</div>}
+            <div className="text-xs text-slate-500 mt-2">Please confirm this is the correct college before starting.</div>
+          </div>
+        )}
         {/* ── STEP 1: Details ── */}
         {step === "details" && (
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 px-5 py-6 space-y-4">

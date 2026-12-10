@@ -8,6 +8,7 @@ import {
   sendPasswordResetEmail,
   fetchSignInMethodsForEmail,
   updateProfile,
+  sendEmailVerification,
   signOut as fbSignOut,
   onAuthStateChanged,
   type User,
@@ -43,6 +44,7 @@ export async function signUpWithEmail(
   displayName?: string,
 ) {
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  if (cred.user) await sendEmailVerification(cred.user);
   if (displayName && cred.user) {
     try {
       await updateProfile(cred.user, { displayName });

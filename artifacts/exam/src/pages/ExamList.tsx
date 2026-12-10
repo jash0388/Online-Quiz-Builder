@@ -7,6 +7,17 @@ import SphnHeader from "@/components/SphnHeader";
 import { useAuth } from "@/lib/useAuth";
 import { useProfile } from "@/lib/useProfile";
 import { signOut } from "@/lib/firebase";
+import { secureRequest } from "@/lib/secureApi";
+import type { CapturedExamLocation } from "@/lib/types";
+
+interface ExamAccessContext {
+  examId: string;
+  examTitle: string;
+  code: string;
+  college: string;
+  collegeLocation: string | null;
+  location: CapturedExamLocation;
+}
 
 interface MySubmission {
   id: string;
@@ -35,18 +46,32 @@ export default function ExamList() {
   useEffect(() => {
     if (authLoading || profileLoading) return;
     if (!user) { navigate("/"); return; }
+    let access: ExamAccessContext | null = null;
+    try {
+      access = JSON.parse(sessionStorage.getItem("quiz:access") || "null") as ExamAccessContext | null;
+    } catch { access = null; }
+    if (!access?.examId || !access.code || !access.location) { navigate("/"); return; }
     if (!profile) { navigate("/complete-profile"); return; }
+    if (!profile.is_approved) { setLoading(false); return; }
 
     (async () => {
+      try {
+        await secureRequest("claim-code", { code: access!.code });
+      } catch (claimError) {
+        setError(claimError instanceof Error ? claimError.message : "This exam code could not be claimed.");
+        setLoading(false);
+        return;
+      }
       const { data, error: err } = await supabase
         .from("exams")
         .select("id,title,description,duration_minutes,max_violations,is_active,created_at,allowed_colleges")
+        .eq("id", access!.examId)
         .eq("is_active", true)
         .order("created_at", { ascending: false });
       if (err) { setError(err.message); setLoading(false); return; }
       const filtered = (data ?? []).filter((e: any) => {
         if (!e.allowed_colleges || e.allowed_colleges.length === 0) return true;
-        return e.allowed_colleges.includes(profile.college);
+        return e.allowed_colleges.includes(access!.college);
       });
       setExams(filtered as Exam[]);
       setLoading(false);
@@ -147,6 +172,20 @@ export default function ExamList() {
             </button>
           </div>
         )}
+
+        {(() => {
+          try {
+            const access = JSON.parse(sessionStorage.getItem("quiz:access") || "null") as ExamAccessContext | null;
+            if (!access) return null;
+            return (
+              <div className="bg-blue-50 border border-blue-100 rounded-2xl px-4 py-3 mb-5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">Exam access confirmed</div>
+                <div className="text-sm font-semibold text-slate-900 mt-1">{access.college}</div>
+                {access.collegeLocation && <div className="text-xs text-slate-600 mt-0.5">{access.collegeLocation}</div>}
+              </div>
+            );
+          } catch { return null; }
+        })()}
 
         {/* ── AVAILABLE TESTS ── */}
         <h1 className="text-lg font-bold text-slate-800 mb-1">Available Tests</h1>

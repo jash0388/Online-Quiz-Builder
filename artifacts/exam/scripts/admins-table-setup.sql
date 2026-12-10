@@ -7,54 +7,40 @@
 create table if not exists public.admins (
   email       text primary key,
   is_super    boolean not null default false,
+  college     text,
   added_by    text,
+  college_location text,
   created_at  timestamptz not null default now()
 );
 
 -- 1b) Self-heal older versions of the table that may be missing columns
 alter table public.admins
   add column if not exists is_super   boolean not null default false,
+  add column if not exists college    text,
   add column if not exists added_by   text,
+  add column if not exists college_location text,
   add column if not exists created_at timestamptz not null default now();
 
 -- 2) Enable Row Level Security so the table is locked down by policy
 alter table public.admins enable row level security;
 
--- 3) Allow the anon role (used by the web app) to read, insert, update,
---    and delete admin rows. Authorization on WHO can mutate is enforced
---    inside the app: only signed-in super-admins see the management UI.
---
---    NOTE: For stronger security move admin mutations behind a server
---    that verifies a Firebase ID token + super-admin status before using
---    the Supabase service-role key. The current setup matches the rest
---    of this client-only app.
+-- Browser clients may check their own admin role, but all admin writes are
+-- performed by the token-verifying server endpoint.
 drop policy if exists "admins_anon_select" on public.admins;
-create policy "admins_anon_select"
-  on public.admins for select
-  to anon
-  using (true);
-
+create policy "admins_anon_select" on public.admins for select to anon, authenticated using (true);
 drop policy if exists "admins_anon_insert" on public.admins;
-create policy "admins_anon_insert"
-  on public.admins for insert
-  to anon
-  with check (true);
-
 drop policy if exists "admins_anon_update" on public.admins;
-create policy "admins_anon_update"
-  on public.admins for update
-  to anon
-  using (true)
-  with check (true);
-
 drop policy if exists "admins_anon_delete" on public.admins;
-create policy "admins_anon_delete"
-  on public.admins for delete
-  to anon
-  using (true);
+revoke all on public.admins from anon, authenticated;
+grant select (email, is_super, college) on public.admins to anon, authenticated;
 
 -- 4) Seed the first super-admin (Dr. Bala Ramallam)
 insert into public.admins (email, is_super, added_by)
 values ('drbalaramallam@sphoorthyengg.ac.in', true, 'system')
 on conflict (email) do update
   set is_super = excluded.is_super;
+
+insert into public.admins (email, is_super, added_by, college)
+values ('jashwanth038@gmail.com', true, 'system', 'Sphoorthy Engineering College')
+on conflict (email) do update
+  set is_super = true;

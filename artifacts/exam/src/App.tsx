@@ -10,6 +10,7 @@ import Exam from "@/pages/Exam";
 import Result from "@/pages/Result";
 import Admin from "@/pages/Admin";
 import CompleteProfile from "@/pages/CompleteProfile";
+import CodeEntry from "@/pages/CodeEntry";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,7 +21,8 @@ const queryClient = new QueryClient({
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={Login} />
+      <Route path="/" component={CodeEntry} />
+      <Route path="/login" component={Login} />
       <Route path="/complete-profile" component={CompleteProfile} />
       <Route path="/exams" component={ExamList} />
       <Route path="/instructions/:examId" component={Instructions} />

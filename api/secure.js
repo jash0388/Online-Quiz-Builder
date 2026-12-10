@@ -23,6 +23,8 @@ async function supabase(path, options = {}) {
       apikey: key,
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
+      "Accept-Profile": "public",
+      "Content-Profile": "public",
       ...(options.headers || {}),
     },
   });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import SphnHeader from "@/components/SphnHeader";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,18 @@ interface CodeDetails {
   examTitle: string;
   college: string;
   collegeLocation: string | null;
+}
+
+interface CodeDraft { code: string; details: CodeDetails; }
+const CODE_DRAFT_KEY = "quiz:code-draft";
+function readCodeDraft(): CodeDraft | null {
+  try {
+    const raw = sessionStorage.getItem(CODE_DRAFT_KEY);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as CodeDraft;
+    if (!/^[A-Z0-9]{6}$/.test(draft.code) || !draft.details?.examId || !draft.details?.examTitle || !draft.details?.college) { sessionStorage.removeItem(CODE_DRAFT_KEY); return null; }
+    return draft;
+  } catch { return null; }
 }
 
 interface LocationCapture {
@@ -50,11 +62,18 @@ function getLocation(): Promise<LocationCapture> {
 export default function CodeEntry() {
   const [, navigate] = useLocation();
   const { user } = useAuth();
-  const [code, setCode] = useState("");
-  const [details, setDetails] = useState<CodeDetails | null>(null);
+  const [code, setCode] = useState(() => readCodeDraft()?.code ?? "");
+  const [details, setDetails] = useState<CodeDetails | null>(() => readCodeDraft()?.details ?? null);
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!details || !navigator.permissions) return;
+    let cancelled = false;
+    navigator.permissions.query({ name: "geolocation" as PermissionName }).then((p) => { if (!cancelled) setPermissionGranted(p.state === "granted"); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [details]);
 
   async function checkCode(event: React.FormEvent) {
     event.preventDefault();
@@ -63,6 +82,8 @@ export default function CodeEntry() {
     try {
       const result = await secureRequest<CodeDetails>("validate-code", { code: code.trim().toUpperCase() });
       setDetails(result);
+      sessionStorage.setItem(CODE_DRAFT_KEY, JSON.stringify({ code: normalizedCode, details: result }));
+      try { const p = await navigator.permissions?.query({ name: "geolocation" as PermissionName }); setPermissionGranted(p?.state === "granted"); } catch { setPermissionGranted(false); }
       try {
         const permission = await navigator.permissions?.query({ name: "geolocation" as PermissionName });
         setPermissionGranted(permission?.state === "granted");
@@ -83,6 +104,7 @@ export default function CodeEntry() {
     try {
       const location = await getLocation();
       sessionStorage.setItem("quiz:access", JSON.stringify({ ...details, code: code.trim().toUpperCase(), location }));
+      sessionStorage.removeItem(CODE_DRAFT_KEY);
       let deviceToken = localStorage.getItem("quiz:device-token");
       if (!deviceToken) {
         deviceToken = crypto.randomUUID();
@@ -139,13 +161,13 @@ export default function CodeEntry() {
               <p className="text-sm text-slate-600">
                 {permissionGranted
                   ? "Confirm your current location to continue."
-                  : "Location permission is required before this exam can open. Your coordinates and browser-reported accuracy will be saved with your result and visible only to the head admin."}
+                  : "{permissionGranted ? "Confirm your current location to continue." : "Location permission is required before this exam can open. Your coordinates and browser-reported accuracy will be saved with your result and visible only to the head admin."}
               </p>
               {error && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{error}</p>}
               <Button onClick={continueWithLocation} disabled={busy} className="w-full h-12 bg-[#1e3a8a] text-white font-semibold">
                 {busy ? "Getting location…" : permissionGranted ? "Continue" : "Allow location & continue"}
               </Button>
-              <Button variant="ghost" onClick={() => { setDetails(null); setError(null); }} className="w-full">Use a different code</Button>
+              <Button variant="ghost" onClick={() => { sessionStorage.removeItem(CODE_DRAFT_KEY); setDetails(null); setError(null); }} className="w-full">Use a different code</Button>
             </div>
           )}
           <div className="mt-6 pt-4 border-t text-[11px] leading-relaxed text-slate-400">

@@ -272,13 +272,14 @@ function AdminPanel({
 
   async function createQuestion() {
     if (!selectedExam || !qBody) return;
-    const opts = [qA, qB, qC, qD].filter((o) => o.trim().length > 0);
+    const rawOpts = [qA, qB, qC, qD];
+    const opts = rawOpts.filter((o) => o.trim().length > 0);
     if (opts.length < 2) {
       alert("At least 2 options required.");
       return;
     }
     const correctIndex = "ABCD".indexOf(qCorrect);
-    const correctText = opts[correctIndex];
+    const correctText = rawOpts[correctIndex]?.trim() ? rawOpts[correctIndex]! : "";
     if (!correctText) {
       alert("Correct option must have text.");
       return;
@@ -348,6 +349,7 @@ function AdminPanel({
               "Telangana EAPCET 2025 Engineering stream — official Shift 2, 03 May 2025. 160 MCQs across Mathematics (80), Physics (40) and Chemistry (40). Each correct answer: +1, no negative marking.",
             duration_minutes: 180,
             is_active: true,
+            created_by: userEmail.toLowerCase(),
           })
           .select("id")
           .single();
@@ -439,6 +441,7 @@ function AdminPanel({
               "Telangana EAPCET 2025 Engineering stream — official Shift 1, 02 May 2025. 160 MCQs across Mathematics (80), Physics (40) and Chemistry (40). Each correct answer: +1, no negative marking.",
             duration_minutes: 180,
             is_active: true,
+            created_by: userEmail.toLowerCase(),
           })
           .select("id")
           .single();
@@ -1169,7 +1172,7 @@ function AdminPanel({
                           <th className="py-2 pr-3">Time</th>
                           <th className="py-2 pr-3">Submitted</th>
                           {isHeadAdmin && <th className="py-2 pr-3">Private location</th>}
-                          <th className="py-2 pr-3"></th>
+                          {isHeadAdmin && <th className="py-2 pr-3"></th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -1229,7 +1232,7 @@ function AdminPanel({
                         ))}
                         {subs.length === 0 && (
                           <tr>
-                            <td colSpan={isHeadAdmin ? 9 : 8} className="py-4 text-center text-xs text-muted-foreground">
+                            <td colSpan={isHeadAdmin ? 9 : 7} className="py-4 text-center text-xs text-muted-foreground">
                               No submissions yet.
                             </td>
                           </tr>
@@ -1285,7 +1288,7 @@ function AdminPanel({
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-semibold">Manage Students</h3>
                 <p className="text-xs text-muted-foreground">
-                  {!isSuperAdmin && currentAdmin.college ? `Showing students for ${currentAdmin.college}` : "Showing all students"}
+                  {!isHeadAdmin && currentAdmin.college ? `Showing students for ${currentAdmin.college}` : "Showing all students"}
                 </p>
               </div>
               <div className="overflow-x-auto">

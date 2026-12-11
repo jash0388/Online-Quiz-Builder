@@ -368,14 +368,14 @@ module.exports = async function handler(req, res) {
         return reply(res, 403, { error: "You can view submissions only for exams you own." });
       }
       const codes = await supabase(`exam_access_codes?select=code,created_by_admin_email&exam_id=eq.${encodeURIComponent(examId)}`);
-      const owners = [...new Set((codes || []).map((row) => row.created_by_admin_email).filter(Boolean))].sort();
+      const owners = [...new Set((codes || []).map((row) => String(row.created_by_admin_email || "").toLowerCase()).filter(Boolean))].sort();
       const ownerEmail = user.email === HEAD_ADMIN
         ? String(body.ownerEmail || "").trim().toLowerCase()
         : user.email;
       if (ownerEmail && !owners.includes(ownerEmail)) return reply(res, 200, { submissions: [], ownerEmails: owners });
       const codeOwners = new Map((codes || [])
-        .filter((row) => !ownerEmail || row.created_by_admin_email.toLowerCase() === ownerEmail)
-        .map((row) => [row.code, row.created_by_admin_email]));
+        .filter((row) => !ownerEmail || String(row.created_by_admin_email || "").toLowerCase() === ownerEmail)
+        .map((row) => [row.code, String(row.created_by_admin_email || "").toLowerCase()]));
       const submissions = [];
       let offset = 0;
       for (let page = 0; page < 20; page += 1) {
@@ -383,8 +383,12 @@ module.exports = async function handler(req, res) {
           headers: { Range: `${offset}-${offset + 999}` },
         });
         for (const row of batch || []) {
-          const owner = codeOwners.get(row.exam_code);
-          if (owner) submissions.push({ ...row, code_owner_email: owner });
+          const owner = row.exam_code ? codeOwners.get(row.exam_code) : null;
+          if (owner) {
+            submissions.push({ ...row, code_owner_email: owner });
+          } else if (user.email === HEAD_ADMIN && !ownerEmail && !row.exam_code) {
+            submissions.push({ ...row, code_owner_email: null });
+          }
         }
         if (!batch || batch.length < 1000) break;
         offset += batch.length;

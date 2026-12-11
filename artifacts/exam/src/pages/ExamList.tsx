@@ -79,12 +79,12 @@ export default function ExamList() {
   }, [authLoading, profileLoading, user, profile, navigate]);
 
   async function loadMyResults() {
-    if (!profile?.roll_number) return;
+    if (!user?.uid) return;
     setResultsLoading(true);
     const { data } = await supabase
       .from("exam_submissions")
       .select("id,exam_title,score,total_marks,time_used_seconds,submitted_at,status")
-      .eq("roll_number", profile.roll_number)
+      .eq("user_id", user.uid)
       .order("submitted_at", { ascending: false });
     setMyResults((data ?? []) as MySubmission[]);
     setResultsLoading(false);

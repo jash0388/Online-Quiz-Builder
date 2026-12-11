@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { secureRequest } from "@/lib/secureApi";
 import { useAuth } from "@/lib/useAuth";
+import { signOut } from "@/lib/firebase";
 
 interface CodeDetails {
   examId: string;
@@ -61,7 +62,7 @@ function getLocation(): Promise<LocationCapture> {
 
 export default function CodeEntry() {
   const [, navigate] = useLocation();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [code, setCode] = useState(() => readCodeDraft()?.code ?? "");
   const [details, setDetails] = useState<CodeDetails | null>(() => readCodeDraft()?.details ?? null);
   const [permissionGranted, setPermissionGranted] = useState(false);
@@ -80,10 +81,10 @@ export default function CodeEntry() {
     setError(null);
     setBusy(true);
     try {
-      const result = await secureRequest<CodeDetails>("validate-code", { code: code.trim().toUpperCase() });
+      const normalizedCode = code.trim().toUpperCase();
+      const result = await secureRequest<CodeDetails>("validate-code", { code: normalizedCode });
       setDetails(result);
       sessionStorage.setItem(CODE_DRAFT_KEY, JSON.stringify({ code: normalizedCode, details: result }));
-      try { const p = await navigator.permissions?.query({ name: "geolocation" as PermissionName }); setPermissionGranted(p?.state === "granted"); } catch { setPermissionGranted(false); }
       try {
         const permission = await navigator.permissions?.query({ name: "geolocation" as PermissionName });
         setPermissionGranted(permission?.state === "granted");
@@ -121,7 +122,40 @@ export default function CodeEntry() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f0f4f8]">
-      <SphnHeader subtitle="Exam Access" />
+      <SphnHeader
+        subtitle="Exam Access"
+        rightSlot={
+          user ? (
+            <div className="flex items-center gap-2">
+              {isAdmin && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs bg-white/10 border-white/20 text-white hover:bg-white/20"
+                  onClick={() => navigate("/admin")}
+                >
+                  Admin
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs bg-white/10 border-white/20 text-white hover:bg-white/20"
+                onClick={() => navigate("/complete-profile")}
+              >
+                Profile
+              </Button>
+              <button
+                type="button"
+                onClick={() => signOut()}
+                className="text-[11px] text-white/80 hover:text-white underline"
+              >
+                Sign out
+              </button>
+            </div>
+          ) : undefined
+        }
+      />
       <main className="flex-1 px-4 py-10 max-w-lg w-full mx-auto">
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 sm:p-8">
           <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-800 flex items-center justify-center text-xl mb-4">⌑</div>

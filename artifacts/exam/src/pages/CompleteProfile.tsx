@@ -136,9 +136,20 @@ export default function CompleteProfile() {
 
           {submitted ? (
             <div className="rounded-xl border border-green-200 bg-green-50 p-4 space-y-3" role="status">
-              <p className="font-semibold text-green-900">Your registration has been saved.</p>
-              <p className="text-sm text-green-800">The head admin will review your request. After approval, sign in, enter your 6-character exam code, and continue.</p>
-              <Button type="button" onClick={() => navigate("/")} className="w-full">Go to exam code</Button>
+              <p className="font-semibold text-green-900">
+                {profile?.is_approved ? "Your profile has been updated." : "Your registration has been saved."}
+              </p>
+              <p className="text-sm text-green-800">
+                {profile?.is_approved
+                  ? "Enter your 6-character exam code on the home page to begin an exam."
+                  : "The head admin will review your request. After approval, sign in, enter your 6-character exam code, and continue."}
+              </p>
+              <div className="flex gap-2">
+                <Button type="button" onClick={() => navigate("/")} className="flex-1">Go to exam code</Button>
+                {isAdmin && (
+                  <Button type="button" variant="outline" onClick={() => navigate("/admin")} className="flex-1">Go to Admin</Button>
+                )}
+              </div>
             </div>
           ) : <form onSubmit={handleSubmit} className="space-y-4">
             {isFirstTime && (

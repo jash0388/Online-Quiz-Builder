@@ -13,13 +13,15 @@ import {
   describeAuthError,
 } from "@/lib/firebase";
 import { useAuth } from "@/lib/useAuth";
+import { useProfile } from "@/lib/useProfile";
 import sphnLogo from "@assets/image_1777100399723.png";
 
 type Mode = "signin" | "signup" | "reset";
 
 export default function Login() {
   const [, navigate] = useLocation();
-  const { loading, user } = useAuth();
+  const { loading, user, isAdmin } = useAuth();
+  const { loading: profileLoading, profile } = useProfile();
 
   const [mode, setMode] = useState<Mode>("signin");
   const [name, setName] = useState("");
@@ -33,8 +35,22 @@ export default function Login() {
   const [suggestRegister, setSuggestRegister] = useState(false);
 
   useEffect(() => {
-    if (!loading && user) navigate("/exams");
-  }, [loading, user, navigate]);
+    if (loading || !user) return;
+    if (sessionStorage.getItem("quiz:access")) {
+      navigate("/exams");
+      return;
+    }
+    if (isAdmin) {
+      navigate("/admin");
+      return;
+    }
+    if (profileLoading) return;
+    if (!profile) {
+      navigate("/complete-profile");
+    } else {
+      navigate("/");
+    }
+  }, [loading, user, isAdmin, profileLoading, profile, navigate]);
 
   function clearMessages() {
     setError(null);
@@ -53,7 +69,6 @@ export default function Login() {
     try {
       if (mode === "signin") {
         await signInWithEmail(email, password);
-        navigate("/exams");
       } else if (mode === "signup") {
         if (password.length < 8) {
           setError("Password must be at least 8 characters.");
@@ -95,7 +110,6 @@ export default function Login() {
     setBusy(true);
     try {
       await signInWithGoogle();
-      navigate("/exams");
     } catch (err) {
       const msg = describeAuthError(err);
       if (msg) setError(msg);

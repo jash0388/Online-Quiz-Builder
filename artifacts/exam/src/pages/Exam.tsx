@@ -86,6 +86,7 @@ export default function Exam() {
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<number>(Date.now());
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isFinished, setIsFinished] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const submitGuard = useRef(false);
@@ -94,7 +95,15 @@ export default function Exam() {
   useEffect(() => {
     const raw = sessionStorage.getItem("exam:session");
     if (!raw) { navigate("/"); return; }
-    const s = JSON.parse(raw) as ExamSession;
+    let s: ExamSession;
+    try {
+      s = JSON.parse(raw) as ExamSession;
+      if (!s?.examId || !s?.userId) throw new Error("Invalid session");
+    } catch {
+      sessionStorage.removeItem("exam:session");
+      navigate("/");
+      return;
+    }
     setSession(s);
     sessionRef.current = s;
 
@@ -317,6 +326,7 @@ export default function Exam() {
     if (!s || submitGuard.current) return;
     submitGuard.current = true;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       let attempted = 0;
       for (const q of questions) {
@@ -346,7 +356,7 @@ export default function Exam() {
     } catch (err) {
       const msg = formatSubmitError(err);
       console.error("Exam submission failed:", err);
-      setTimeout(() => alert("Submission failed: " + msg), 50);
+      setSubmitError(msg);
       submitGuard.current = false;
       setSubmitting(false);
     }
@@ -621,6 +631,20 @@ export default function Exam() {
                 </button>
               </div>
               {/* Bottom row: navigation only; the timer submits automatically. */}
+              {submitError && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 flex items-center justify-between gap-2">
+                  <span className="truncate">Submission failed: {submitError}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={submitting}
+                    onClick={() => handleSubmit()}
+                    className="h-7 shrink-0 bg-red-700 hover:bg-red-800 text-white text-xs"
+                  >
+                    {submitting ? "Submitting…" : "Retry Submit"}
+                  </Button>
+                </div>
+              )}
               <div className="flex gap-2">
                 <Button
                   type="button"

@@ -100,6 +100,12 @@ export default function Instructions() {
       },
     };
     sessionStorage.setItem("exam:session", JSON.stringify(session));
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    } else if (el.webkitRequestFullscreen) {
+      try { el.webkitRequestFullscreen(); } catch { /* ignore */ }
+    }
     navigate("/exam");
   }
 

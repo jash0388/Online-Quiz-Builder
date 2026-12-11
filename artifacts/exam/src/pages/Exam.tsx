@@ -89,6 +89,10 @@ export default function Exam() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isFinished, setIsFinished] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+  });
   const submitGuard = useRef(false);
   const sessionRef = useRef<ExamSession | null>(null);
 
@@ -182,27 +186,41 @@ export default function Exam() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!session || isFinished) return;
-    const enterFullscreen = () => {
-      const el = document.documentElement;
-      if (!document.fullscreenElement) {
-        el.requestFullscreen?.().catch(() => {});
-      }
-    };
-    enterFullscreen();
-    const onFsChange = () => {
-      if (!document.fullscreenElement && !submitGuard.current) {
-        setTimeout(enterFullscreen, 300);
-      }
-    };
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => { document.removeEventListener("fullscreenchange", onFsChange); };
-  }, [session, isFinished]);
+  const fsSupported = useMemo(() => {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    return !!(el.requestFullscreen || el.webkitRequestFullscreen);
+  }, []);
+
+  const requestExamFullscreen = useCallback(() => {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    } else if (el.webkitRequestFullscreen) {
+      try { el.webkitRequestFullscreen(); } catch { /* ignore */ }
+    }
+  }, []);
 
   useEffect(() => {
-    if (isFinished && document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {});
+    if (!session || isFinished) return;
+    const checkFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(!!(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    checkFs();
+    requestExamFullscreen();
+    document.addEventListener("fullscreenchange", checkFs);
+    document.addEventListener("webkitfullscreenchange", checkFs);
+    return () => {
+      document.removeEventListener("fullscreenchange", checkFs);
+      document.removeEventListener("webkitfullscreenchange", checkFs);
+    };
+  }, [session, isFinished, requestExamFullscreen]);
+
+  useEffect(() => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+    if (isFinished && (doc.fullscreenElement || doc.webkitFullscreenElement)) {
+      if (doc.exitFullscreen) doc.exitFullscreen().catch(() => {});
+      else if (doc.webkitExitFullscreen) try { doc.webkitExitFullscreen(); } catch { /* ignore */ }
     }
   }, [isFinished]);
 
@@ -396,6 +414,28 @@ export default function Exam() {
   return (
     <ErrorBoundary>
       <div className="h-screen flex flex-col bg-[#eef2f6] overflow-hidden select-none">
+        {fsSupported && !isFinished && !isFullscreen && (
+          <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-center space-y-4">
+              <div className="w-12 h-12 mx-auto rounded-full bg-blue-100 text-[#1e3a8a] flex items-center justify-center">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                </svg>
+              </div>
+              <h2 className="text-lg font-bold text-slate-900">Full-Screen Mode Required</h2>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                This examination must be taken in full-screen mode. Click the button below to enter full screen and continue your test.
+              </p>
+              <Button
+                type="button"
+                onClick={requestExamFullscreen}
+                className="w-full h-11 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-bold"
+              >
+                Enter Full Screen →
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* ── TOP HEADER (TCS iON / EAPCET style) ── */}
         <header className="bg-[#1e3a8a] text-white shrink-0 shadow-md border-b-2 border-[#0ea5e9]">

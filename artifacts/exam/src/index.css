@@ -361,16 +361,25 @@
 
 /* Legend chips (smaller version of palette buttons) */
 .legend-chip {
-  width: 22px;
-  height: 22px;
-  display: inline-block;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   position: relative;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
 }
-.legend-chip.qp-not-visited { width: 22px; height: 22px; }
+.legend-chip.qp-answered,
+.legend-chip.qp-not-answered {
+  padding-top: 4px;
+}
+.legend-chip.qp-not-visited { width: 26px; height: 26px; }
 .legend-chip.qp-answered-marked::after {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   right: 0;
   bottom: 0;
-  border: 1px solid #fff;
+  border: 1.5px solid #fff;
 }

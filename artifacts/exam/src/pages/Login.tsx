@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  signInWithGoogle,
   signInWithEmail,
   signUpWithEmail,
   sendResetEmail,
@@ -24,10 +23,11 @@ export default function Login() {
   const { loading: profileLoading, profile } = useProfile();
 
   const [mode, setMode] = useState<Mode>("signin");
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
+  const [signupDone, setSignupDone] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +35,7 @@ export default function Login() {
   const [suggestRegister, setSuggestRegister] = useState(false);
 
   useEffect(() => {
-    if (loading || !user) return;
+    if (loading || !user || signupDone) return;
     if (sessionStorage.getItem("quiz:access")) {
       navigate("/exams");
       return;
@@ -56,12 +56,13 @@ export default function Login() {
     setError(null);
     setInfo(null);
     setSuggestRegister(false);
+    setSignupDone(false);
   }
 
   async function handleEmailSubmit(e: React.FormEvent) {
     e.preventDefault();
     clearMessages();
-    if (!email.trim() || (mode !== "reset" && !password)) {
+    if (!email.trim() || (mode !== "reset" && !password) || (mode === "signup" && !confirmPassword)) {
       setError("Please fill in all fields.");
       return;
     }
@@ -75,8 +76,14 @@ export default function Login() {
           setBusy(false);
           return;
         }
-        await signUpWithEmail(email, password, name.trim() || undefined);
-        navigate("/complete-profile");
+        if (password !== confirmPassword) {
+          setError("Passwords do not match.");
+          setBusy(false);
+          return;
+        }
+        await signUpWithEmail(email, password);
+        setSignupDone(true);
+        setInfo("Account created! Please wait for admin approval before taking exams.");
       } else {
         await sendResetEmail(email);
         setInfo("Password reset link sent. Check your email.");
@@ -100,19 +107,6 @@ export default function Login() {
         const msg = describeAuthError(err);
         if (msg) setError(msg);
       }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleGoogle() {
-    clearMessages();
-    setBusy(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      const msg = describeAuthError(err);
-      if (msg) setError(msg);
     } finally {
       setBusy(false);
     }
@@ -226,7 +220,7 @@ export default function Login() {
                     mode === "signup" ? "bg-white text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"
                   }`}
                 >
-                  Register
+                  Create Account
                 </button>
               </div>
             )}
@@ -262,22 +256,6 @@ export default function Login() {
             )}
 
             <form onSubmit={handleEmailSubmit} className="space-y-4">
-              {mode === "signup" && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="name" className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Full Name</Label>
-                  <Input
-                    id="name"
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Your full name"
-                    autoComplete="name"
-                    className="h-12 rounded-xl text-base"
-                    data-testid="input-name"
-                  />
-                </div>
-              )}
-
               <div className="space-y-1.5">
                 <Label htmlFor="email" className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Email</Label>
                 <Input
@@ -331,6 +309,23 @@ export default function Login() {
                 </div>
               )}
 
+              {mode === "signup" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="confirm-password" className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Confirm Password</Label>
+                  <Input
+                    id="confirm-password"
+                    type={showPwd ? "text" : "password"}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    autoComplete="new-password"
+                    required
+                    className="h-12 rounded-xl text-base"
+                    data-testid="input-confirm-password"
+                  />
+                </div>
+              )}
+
               {error && (
                 <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 space-y-2">
                   <p className="text-sm text-red-700">{error}</p>
@@ -340,14 +335,23 @@ export default function Login() {
                       onClick={() => { clearMessages(); setMode("signup"); }}
                       className="w-full flex items-center justify-center gap-2 h-9 rounded-lg bg-[#1e3a8a] text-white text-sm font-semibold hover:bg-[#1e40af]"
                     >
-                      Register now →
+                      Create account →
                     </button>
                   )}
                 </div>
               )}
               {info && (
-                <div className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
-                  {info}
+                <div className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 space-y-2">
+                  <p>{info}</p>
+                  {signupDone && (
+                    <button
+                      type="button"
+                      onClick={() => navigate("/complete-profile")}
+                      className="w-full flex items-center justify-center gap-2 h-9 rounded-lg bg-[#1e3a8a] text-white text-sm font-semibold hover:bg-[#1e40af]"
+                    >
+                      Complete Profile →
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -362,30 +366,6 @@ export default function Login() {
                 ) : mode === "signin" ? "Sign In" : mode === "signup" ? "Create Account" : "Send Reset Link"}
               </Button>
             </form>
-
-            {mode !== "reset" && (
-              <>
-                <div className="relative my-5">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-slate-200" />
-                  </div>
-                  <div className="relative flex justify-center text-xs uppercase tracking-wider">
-                    <span className="bg-white px-3 text-slate-400 font-medium">or</span>
-                  </div>
-                </div>
-
-                <Button
-                  type="button"
-                  onClick={handleGoogle}
-                  disabled={busy || loading}
-                  variant="outline"
-                  className="w-full h-12 rounded-xl bg-white border-slate-200 text-slate-700 font-semibold text-sm gap-2 shadow-sm hover:bg-slate-50"
-                  data-testid="button-google-signin"
-                >
-                  <GoogleIcon /> Continue with Google
-                </Button>
-              </>
-            )}
 
             {user && (
               <div className="mt-5 text-center">
@@ -427,17 +407,6 @@ function FeatureItem({ title, desc }: { title: string; desc: string }) {
         <p className="text-white/65 text-xs leading-relaxed mt-0.5">{desc}</p>
       </div>
     </li>
-  );
-}
-
-function GoogleIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-      <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.17-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z" />
-      <path fill="#34A853" d="M9 18c2.43 0 4.47-.81 5.96-2.18l-2.92-2.26c-.81.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.32A9 9 0 0 0 9 18z" />
-      <path fill="#FBBC05" d="M3.97 10.71A5.41 5.41 0 0 1 3.68 9c0-.59.1-1.17.29-1.71V4.97H.96A9 9 0 0 0 0 9c0 1.45.35 2.82.96 4.03l3.01-2.32z" />
-      <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.99 8.99 0 0 0 9 0 9 9 0 0 0 .96 4.97l3.01 2.32C4.68 5.16 6.66 3.58 9 3.58z" />
-    </svg>
   );
 }
 

@@ -182,7 +182,7 @@ export default function CodeEntry() {
                 {busy ? "Checking code…" : "Continue"}
               </Button>
               <Button type="button" variant="ghost" onClick={() => navigate("/login")} className="w-full text-sm">
-                Sign in or register
+                Sign in
               </Button>
             </form>
           ) : (

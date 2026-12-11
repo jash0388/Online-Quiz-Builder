@@ -8,6 +8,7 @@ import SphnWatermark from "@/components/SphnWatermark";
 import { Button } from "@/components/ui/button";
 import sphnLogo from "@assets/image_1777100399723.png";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import AnswerExplanation from "@/components/AnswerExplanation";
 import { secureRequest } from "@/lib/secureApi";
 import {
   Drawer,
@@ -658,6 +659,13 @@ export default function Exam() {
                       );
                     })}
                   </div>
+
+                  {isFinished && (
+                    <AnswerExplanation
+                      question={currentQuestion}
+                      userAnswer={answers[currentQuestion.id]}
+                    />
+                  )}
                 </div>
               </div>
             </main>

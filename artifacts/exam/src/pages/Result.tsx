@@ -5,6 +5,7 @@ import type { ExamSubmissionRow, ExamQuestion } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import sphnLogo from "@assets/image_1777100399723.png";
 import { signOut } from "@/lib/firebase";
+import AnswerExplanation from "@/components/AnswerExplanation";
 
 export default function Result() {
   const params = useParams<{ submissionId: string }>();
@@ -12,7 +13,7 @@ export default function Result() {
   const [sub, setSub] = useState<ExamSubmissionRow | null>(null);
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showAnswers, setShowAnswers] = useState(false);
+  const [showAnswers, setShowAnswers] = useState(true);
 
   useEffect(() => {
     (async () => {
@@ -204,6 +205,7 @@ export default function Result() {
                     })}
                   </div>
                   {!userAns && <div className="mt-2 text-xs text-slate-400 italic">Not answered.</div>}
+                  <AnswerExplanation question={q} userAnswer={userAns} />
                 </div>
               );
             })}

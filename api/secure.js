@@ -152,7 +152,22 @@ module.exports = async function handler(req, res) {
         method: "POST",
         body: JSON.stringify({ p_uid: user.uid, p_email: user.email, p_profile: profile }),
       });
-      return reply(res, 200, { profile: Array.isArray(saved) ? saved[0] : saved });
+      const savedProfile = Array.isArray(saved) ? saved[0] : saved;
+      const college = String(savedProfile?.college || profile.college || "").trim();
+      const collegeLocation = String(savedProfile?.college_location || profile.college_location || "").trim();
+      if (college || collegeLocation) {
+        const existingAdmin = await requireAdmin(user);
+        if (existingAdmin) {
+          await supabase(`admins?email=eq.${encodeURIComponent(user.email)}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              ...(college ? { college } : {}),
+              ...(collegeLocation ? { college_location: collegeLocation } : {}),
+            }),
+          });
+        }
+      }
+      return reply(res, 200, { profile: savedProfile });
     }
 
     if (action === "claim-code") {
@@ -183,7 +198,26 @@ module.exports = async function handler(req, res) {
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10_000) {
         return reply(res, 400, { error: "Choose a quantity between 1 and 10,000." });
       }
-      if (!admin.college || !admin.college_location) {
+      let college = admin.college;
+      let collegeLocation = admin.college_location;
+      if (!college || !collegeLocation) {
+        const profiles = await supabase(`student_profiles?select=college,college_location&uid=eq.${encodeURIComponent(user.uid)}&limit=1`);
+        const prof = profiles?.[0];
+        if (prof) {
+          college = college || prof.college || null;
+          collegeLocation = collegeLocation || prof.college_location || null;
+          if (college || collegeLocation) {
+            await supabase(`admins?email=eq.${encodeURIComponent(user.email)}`, {
+              method: "PATCH",
+              body: JSON.stringify({
+                ...(college ? { college } : {}),
+                ...(collegeLocation ? { college_location: collegeLocation } : {}),
+              }),
+            });
+          }
+        }
+      }
+      if (!college || !collegeLocation) {
         return reply(res, 400, { error: "Your admin profile needs a college name and location before codes can be created." });
       }
       const exams = await supabase(`exams?select=id,title,is_active,created_by&id=eq.${encodeURIComponent(examId)}&limit=1`);
@@ -200,7 +234,7 @@ module.exports = async function handler(req, res) {
           const code = newCode();
           if (!generated.has(code)) {
             generated.add(code);
-            values.push({ code, exam_id: exam.id, created_by_admin_email: user.email, college_snapshot: admin.college, college_location_snapshot: admin.college_location });
+            values.push({ code, exam_id: exam.id, created_by_admin_email: user.email, college_snapshot: college, college_location_snapshot: collegeLocation });
           }
         }
         for (let start = 0; start < values.length; start += 500) {
@@ -265,7 +299,10 @@ module.exports = async function handler(req, res) {
     if (action === "remove-admin" || action === "set-admin-super" || action === "set-admin-location") {
       if (user.email !== HEAD_ADMIN) return reply(res, 403, { error: "Only the head admin can manage admins." });
       const email = String(body.email || "").trim().toLowerCase();
-      if (!email || email === HEAD_ADMIN) return reply(res, 400, { error: "The head admin account cannot be changed here." });
+      if (!email) return reply(res, 400, { error: "Missing admin email." });
+      if (email === HEAD_ADMIN && action !== "set-admin-location") {
+        return reply(res, 400, { error: "The head admin account cannot be changed here." });
+      }
       const target = `admins?email=eq.${encodeURIComponent(email)}`;
       if (action === "remove-admin") await supabase(target, { method: "DELETE" });
       else if (action === "set-admin-super") await supabase(target, { method: "PATCH", body: JSON.stringify({ is_super: body.isSuper === true }) });

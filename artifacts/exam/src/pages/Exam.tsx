@@ -375,6 +375,14 @@ export default function Exam() {
     return c;
   }, [visibleQuestions, statusMap]);
 
+  function prevQuestion(): string | null {
+    if (!currentQuestion) return null;
+    const scope = visibleQuestions.length > 0 ? visibleQuestions : questions;
+    const idx = scope.findIndex((q) => q.id === currentQuestion.id);
+    if (idx > 0) return scope[idx - 1]!.id;
+    return null;
+  }
+
   if (!session || !endsAt || !currentQuestion) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#e8eef5]">
@@ -387,26 +395,28 @@ export default function Exam() {
 
   return (
     <ErrorBoundary>
-      <div className="h-screen flex flex-col bg-[#f0f4f8] overflow-hidden">
+      <div className="h-screen flex flex-col bg-[#eef2f6] overflow-hidden select-none">
 
-        {/* ── TOP HEADER ── */}
-        <header className="bg-[#1e3a8a] text-white shrink-0 shadow-lg">
-          <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-md bg-white flex items-center justify-center shrink-0 overflow-hidden p-0.5">
+        {/* ── TOP HEADER (TCS iON / EAPCET style) ── */}
+        <header className="bg-[#1e3a8a] text-white shrink-0 shadow-md border-b-2 border-[#0ea5e9]">
+          <div className="px-3 md:px-5 py-2 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 md:w-9 md:h-9 rounded bg-white flex items-center justify-center shrink-0 overflow-hidden p-0.5">
                 <img src={sphnLogo} alt="SPHN" className="w-full h-full object-contain" />
               </div>
               <div className="min-w-0">
-                <div className="font-bold text-xs leading-tight truncate">Sphoorthy Engineering College</div>
-                <div className="text-[10px] text-white/70 truncate">
-                  {session.candidate.student_name} · {session.candidate.roll_number}
+                <div className="font-bold text-xs md:text-sm leading-tight truncate">
+                  {session.examTitle || "TG EAPCET Online Examination"}
+                </div>
+                <div className="text-[10px] md:text-xs text-white/75 truncate">
+                  Sphoorthy Engineering College · {session.candidate.student_name} ({session.candidate.roll_number})
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {!isFinished && <Timer endsAt={endsAt} onExpire={() => handleSubmit()} />}
               {isFinished && (
-                <span className="text-xs font-bold text-[#4ade80] bg-[#4ade80]/20 px-2 py-1 rounded-full">
+                <span className="text-xs font-bold text-[#4ade80] bg-[#4ade80]/20 px-2.5 py-1 rounded-full">
                   ✓ Submitted
                 </span>
               )}
@@ -414,33 +424,10 @@ export default function Exam() {
           </div>
         </header>
 
-        {/* ── SUBJECT TABS ── */}
-        {subjects.length > 0 && (
-          <div className="bg-white border-b border-slate-200 px-2 pt-2 flex items-end gap-1 overflow-x-auto no-scrollbar shrink-0">
-            {subjects.map((s) => {
-              const isActive = activeSubject === s;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => switchSubject(s)}
-                  className={`px-3 py-2 text-xs font-semibold rounded-t-lg border border-b-0 transition-colors whitespace-nowrap ${
-                    isActive
-                      ? "bg-[#1e3a8a] text-white border-[#1e3a8a]"
-                      : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
-                  }`}
-                >
-                  {s} <span className={`ml-1 text-[10px] ${isActive ? "text-white/70" : "text-slate-400"}`}>({subjectCounts[s] ?? 0})</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {/* ── RESULT BANNER ── */}
         {isFinished && resultStats && (
-          <div className="bg-gradient-to-r from-[#0f172a] to-[#1e3a8a] text-white px-4 py-3 shrink-0">
-            <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="bg-gradient-to-r from-[#0f172a] to-[#1e3a8a] text-white px-4 py-2.5 shrink-0">
+            <div className="max-w-3xl mx-auto grid grid-cols-3 gap-2 text-center">
               <div>
                 <div className="text-[10px] text-white/60 uppercase tracking-wider">Score</div>
                 <div className="font-bold text-white text-sm">{resultStats.score}/{resultStats.total}</div>
@@ -457,236 +444,346 @@ export default function Exam() {
           </div>
         )}
 
-        {/* ── QUESTION NUMBER BAR ── */}
-        {!isFinished && (
-          <div className="bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
-            <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider shrink-0">Q:</div>
-            <div className="flex gap-1 py-0.5">
-              {visibleQuestions.map((q) => {
-                const status = statusMap[q.id] ?? "not-visited";
-                const isCurrent = q.id === currentQId;
-                const displayIdx = questions.findIndex((x) => x.id === q.id) + 1;
-                let bg = "bg-white border-slate-300 text-slate-600";
-                if (status === "answered") bg = "bg-[#16a34a] border-[#16a34a] text-white";
-                else if (status === "not-answered") bg = "bg-[#ef4444] border-[#ef4444] text-white";
-                else if (status === "marked" || status === "answered-marked") bg = "bg-[#7c3aed] border-[#7c3aed] text-white";
-                return (
-                  <button
-                    key={q.id}
-                    onClick={() => jumpTo(q.id)}
-                    className={`w-7 h-7 shrink-0 rounded text-xs font-bold border transition-all flex items-center justify-center ${bg} ${isCurrent ? "ring-2 ring-[#0ea5e9] ring-offset-1 scale-110 shadow-md" : ""}`}
-                  >
-                    {displayIdx}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {/* ── MAIN WORKSPACE: Left Question Area + Right TCS iON Sidebar (Desktop) ── */}
+        <div className="flex-1 flex min-h-0 overflow-hidden">
 
-        {/* ── MAIN QUESTION AREA ── */}
-        <main className="flex-1 overflow-y-auto min-h-0">
-          {/* Question header */}
-          <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between sticky top-0 z-10">
-            <div className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-              {isFinished && (
-                <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase">
-                  Review
+          {/* LEFT COLUMN: Section Tabs + Question + Bottom Controls */}
+          <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-white">
+
+            {/* ── SUBJECT / SECTION TABS ── */}
+            {subjects.length > 0 && (
+              <div className="bg-[#e8eef5] border-b border-slate-300 px-2 md:px-3 pt-1.5 flex items-end gap-1 overflow-x-auto no-scrollbar shrink-0">
+                <span className="hidden md:inline-block text-[11px] font-semibold text-slate-500 px-2 pb-2 shrink-0">
+                  Sections:
                 </span>
-              )}
-              Q{currentIndex + 1}
-              <span className="text-slate-400 font-normal text-xs">/ {questions.length}</span>
-              {activeSubject && (
-                <span className="text-xs text-slate-400 font-normal">{activeSubject}</span>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-[#15803d] bg-green-50 px-2 py-0.5 rounded-full">
-                +{currentQuestion.marks} mark{currentQuestion.marks === 1 ? "" : "s"}
-              </span>
-            </div>
-          </div>
-
-          {/* Question content */}
-          <div className="relative px-4 py-4">
-            <SphnWatermark />
-            <div className="relative z-10">
-              <div className="text-base font-medium leading-relaxed mb-4 whitespace-pre-wrap text-slate-800">
-                {currentQuestion.question}
-              </div>
-              {currentQuestion.question_image && (
-                <div className="mb-4">
-                  <img
-                    src={currentQuestion.question_image}
-                    alt="Question diagram"
-                    className="max-w-full max-h-56 object-contain rounded-lg border border-slate-200 bg-white p-1 shadow-sm"
-                  />
-                </div>
-              )}
-              {currentQuestion.question_te && (
-                <div className="text-sm leading-relaxed mb-6 whitespace-pre-wrap text-slate-600 border-t border-slate-100 pt-3">
-                  {currentQuestion.question_te}
-                </div>
-              )}
-              {!currentQuestion.question_te && <div className="mb-4" />}
-
-              {/* Options */}
-              <div className="space-y-3 pb-4">
-                {(currentQuestion.options ?? []).map((opt, idx) => {
-                  const userSelected = answers[currentQuestion.id] === opt;
-                  const isCorrect = currentQuestion.correct_answer === opt;
-                  const optTe = currentQuestion.options_te?.[idx];
-
-                  let borderColor = "border-slate-200";
-                  let bgColor = "bg-white";
-                  let ringColor = "";
-
-                  if (isFinished) {
-                    if (isCorrect) {
-                      borderColor = "border-green-400";
-                      bgColor = "bg-green-50";
-                    } else if (userSelected) {
-                      borderColor = "border-red-400";
-                      bgColor = "bg-red-50";
-                    }
-                  } else if (userSelected) {
-                    borderColor = "border-[#1e3a8a]";
-                    bgColor = "bg-[#eff6ff]";
-                    ringColor = "ring-2 ring-[#1e3a8a]/20";
-                  }
-
+                {subjects.map((s) => {
+                  const isActive = activeSubject === s;
                   return (
-                    <label
-                      key={idx}
-                      className={`flex items-start gap-3 px-4 py-4 border-2 rounded-2xl cursor-pointer transition-all active:scale-[0.98] shadow-sm ${borderColor} ${bgColor} ${ringColor}`}
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => switchSubject(s)}
+                      className={`px-3 py-1.5 md:py-2 text-xs font-semibold rounded-t border border-b-0 transition-colors whitespace-nowrap ${
+                        isActive
+                          ? "bg-[#2563eb] text-white border-[#1d4ed8]"
+                          : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                      }`}
                     >
-                      <input
-                        type="radio"
-                        name={`q-${currentQuestion.id}`}
-                        checked={userSelected}
-                        onChange={() => !isFinished && setSelected(opt)}
-                        disabled={isFinished}
-                        className="w-5 h-5 mt-0.5 accent-[#1e3a8a] shrink-0"
-                      />
-                      <span className="text-sm leading-relaxed flex-1">
-                        <span className="font-bold mr-2 text-slate-700">{letterFor(idx)}.</span>
-                        <span className="text-slate-800">{opt}</span>
-                        {optTe && (
-                          <div className="mt-1 text-slate-500 text-xs whitespace-pre-wrap">{optTe}</div>
-                        )}
-                        {currentQuestion.option_images?.[String(idx)] && (
-                          <img
-                            src={currentQuestion.option_images[String(idx)]}
-                            alt={`Option ${letterFor(idx)}`}
-                            className="max-w-full max-h-28 object-contain mt-2 rounded border border-slate-200 bg-white p-1"
-                          />
-                        )}
-                        {isFinished && isCorrect && (
-                          <span className="ml-2 text-xs font-bold text-green-700">✓ Correct</span>
-                        )}
-                        {isFinished && userSelected && !isCorrect && (
-                          <span className="ml-2 text-xs font-bold text-red-700">✗ Your choice</span>
-                        )}
+                      {s}{" "}
+                      <span className={`ml-1 text-[10px] ${isActive ? "text-white/85" : "text-slate-400"}`}>
+                        ({subjectCounts[s] ?? 0})
                       </span>
-                    </label>
+                    </button>
                   );
                 })}
               </div>
-            </div>
-          </div>
-        </main>
+            )}
 
-        {/* ── BOTTOM ACTION BAR ── */}
-        <div className="bg-white border-t border-slate-200 px-3 py-3 shrink-0 shadow-[0_-2px_8px_rgba(0,0,0,0.08)]">
-          {!isFinished ? (
-            <div className="flex flex-col gap-2">
-              {/* Top row: secondary actions + palette */}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleMarkForReview}
-                  className="flex-1 py-2.5 text-xs font-semibold rounded-xl border-2 border-[#c084fc] text-[#7e22ce] bg-[#faf5ff] active:bg-[#f3e8ff] transition-colors"
-                >
-                  Mark for Review
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClearResponse}
-                  className="flex-1 py-2.5 text-xs font-semibold rounded-xl border-2 border-slate-200 text-slate-600 bg-white active:bg-slate-50 transition-colors"
-                >
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaletteOpen(true)}
-                  className="py-2.5 px-3 text-xs font-semibold rounded-xl border-2 border-[#0ea5e9] text-[#0ea5e9] bg-white active:bg-[#f0f9ff] transition-colors"
-                >
-                  <span className="flex flex-col items-center gap-0.5">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
-                      <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
-                    </svg>
-                    Palette
-                  </span>
-                </button>
+            {/* ── MOBILE QUESTION NUMBER BAR (hidden on desktop where sidebar shows full palette) ── */}
+            {!isFinished && (
+              <div className="md:hidden bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
+                <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider shrink-0">Q:</div>
+                <div className="flex gap-1 py-0.5">
+                  {visibleQuestions.map((q) => {
+                    const status = statusMap[q.id] ?? "not-visited";
+                    const isCurrent = q.id === currentQId;
+                    const displayIdx = questions.findIndex((x) => x.id === q.id) + 1;
+                    let bg = "bg-white border-slate-300 text-slate-600";
+                    if (status === "answered") bg = "bg-[#16a34a] border-[#16a34a] text-white";
+                    else if (status === "not-answered") bg = "bg-[#ef4444] border-[#ef4444] text-white";
+                    else if (status === "marked" || status === "answered-marked") bg = "bg-[#7c3aed] border-[#7c3aed] text-white";
+                    return (
+                      <button
+                        key={q.id}
+                        onClick={() => jumpTo(q.id)}
+                        className={`w-7 h-7 shrink-0 rounded text-xs font-bold border transition-all flex items-center justify-center ${bg} ${isCurrent ? "ring-2 ring-[#0ea5e9] ring-offset-1 scale-110 shadow-md" : ""}`}
+                      >
+                        {displayIdx}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              {/* Bottom row: navigation only; the timer submits automatically. */}
-              {submitError && (
-                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 flex items-center justify-between gap-2">
-                  <span className="truncate">Submission failed: {submitError}</span>
+            )}
+
+            {/* ── QUESTION SUB-HEADER ── */}
+            <div className="bg-[#f8fafc] border-b border-slate-200 px-4 py-2 flex items-center justify-between shrink-0">
+              <div className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                {isFinished && (
+                  <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase">
+                    Review
+                  </span>
+                )}
+                <span>Question No. {currentIndex + 1}</span>
+                <span className="text-slate-400 font-normal text-xs">/ {questions.length}</span>
+                {activeSubject && (
+                  <span className="hidden sm:inline-block text-xs text-slate-500 font-medium border-l border-slate-300 pl-2">
+                    {activeSubject}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-semibold text-[#15803d] bg-green-50 border border-green-200 px-2 py-0.5 rounded">
+                  Marks: +{currentQuestion.marks}
+                </span>
+                <span className="hidden sm:inline-block font-medium text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+                  Negative: 0
+                </span>
+              </div>
+            </div>
+
+            {/* ── MAIN QUESTION CONTENT ── */}
+            <main className="flex-1 overflow-y-auto min-h-0">
+              <div className="relative px-4 md:px-6 py-4 md:py-5">
+                <SphnWatermark />
+                <div className="relative z-10 max-w-4xl">
+                  <div className="text-sm md:text-base font-medium leading-relaxed mb-4 whitespace-pre-wrap text-slate-900">
+                    {currentQuestion.question}
+                  </div>
+                  {currentQuestion.question_image && (
+                    <div className="mb-4">
+                      <img
+                        src={currentQuestion.question_image}
+                        alt="Question diagram"
+                        className="max-w-full max-h-64 object-contain rounded border border-slate-200 bg-white p-1.5 shadow-sm"
+                      />
+                    </div>
+                  )}
+                  {currentQuestion.question_te && (
+                    <div className="text-sm leading-relaxed mb-5 whitespace-pre-wrap text-slate-700 border-t border-slate-200 pt-3">
+                      {currentQuestion.question_te}
+                    </div>
+                  )}
+                  {!currentQuestion.question_te && <div className="mb-3" />}
+
+                  {/* Options */}
+                  <div className="space-y-2.5 pb-4">
+                    {(currentQuestion.options ?? []).map((opt, idx) => {
+                      const userSelected = answers[currentQuestion.id] === opt;
+                      const isCorrect = currentQuestion.correct_answer === opt;
+                      const optTe = currentQuestion.options_te?.[idx];
+
+                      let borderColor = "border-slate-200 hover:border-slate-300";
+                      let bgColor = "bg-white hover:bg-slate-50/70";
+                      let ringColor = "";
+
+                      if (isFinished) {
+                        if (isCorrect) {
+                          borderColor = "border-green-500";
+                          bgColor = "bg-green-50";
+                        } else if (userSelected) {
+                          borderColor = "border-red-400";
+                          bgColor = "bg-red-50";
+                        }
+                      } else if (userSelected) {
+                        borderColor = "border-[#2563eb]";
+                        bgColor = "bg-[#eff6ff]";
+                        ringColor = "ring-1 ring-[#2563eb]/30";
+                      }
+
+                      return (
+                        <label
+                          key={idx}
+                          className={`flex items-start gap-3 px-3.5 py-3 border rounded-lg cursor-pointer transition-colors ${borderColor} ${bgColor} ${ringColor}`}
+                        >
+                          <input
+                            type="radio"
+                            name={`q-${currentQuestion.id}`}
+                            checked={userSelected}
+                            onChange={() => !isFinished && setSelected(opt)}
+                            disabled={isFinished}
+                            className="w-4 h-4 mt-1 accent-[#2563eb] shrink-0"
+                          />
+                          <span className="text-sm leading-relaxed flex-1">
+                            <span className="font-bold mr-2 text-slate-700">{letterFor(idx)}.</span>
+                            <span className="text-slate-900">{opt}</span>
+                            {optTe && (
+                              <div className="mt-1 text-slate-500 text-xs whitespace-pre-wrap">{optTe}</div>
+                            )}
+                            {currentQuestion.option_images?.[String(idx)] && (
+                              <img
+                                src={currentQuestion.option_images[String(idx)]}
+                                alt={`Option ${letterFor(idx)}`}
+                                className="max-w-full max-h-28 object-contain mt-2 rounded border border-slate-200 bg-white p-1"
+                              />
+                            )}
+                            {isFinished && isCorrect && (
+                              <span className="ml-2 text-xs font-bold text-green-700">✓ Correct</span>
+                            )}
+                            {isFinished && userSelected && !isCorrect && (
+                              <span className="ml-2 text-xs font-bold text-red-700">✗ Your choice</span>
+                            )}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </main>
+
+            {/* ── BOTTOM ACTION BAR (TCS iON style on desktop, stacked on mobile) ── */}
+            <div className="bg-[#f8fafc] border-t border-slate-300 px-3 md:px-5 py-2.5 shrink-0">
+              {!isFinished ? (
+                <div className="flex flex-col gap-2">
+                  {submitError && (
+                    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 flex items-center justify-between gap-2">
+                      <span className="truncate">Submission failed: {submitError}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={() => handleSubmit()}
+                        className="h-7 shrink-0 bg-red-700 hover:bg-red-800 text-white text-xs"
+                      >
+                        {submitting ? "Submitting…" : "Retry Submit"}
+                      </Button>
+                    </div>
+                  )}
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={handleMarkForReview}
+                        className="flex-1 md:flex-none px-3.5 py-2 text-xs font-semibold rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition-colors"
+                      >
+                        Mark for Review &amp; Next
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearResponse}
+                        className="flex-1 md:flex-none px-3.5 py-2 text-xs font-semibold rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition-colors"
+                      >
+                        Clear Response
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaletteOpen(true)}
+                        className="md:hidden px-3 py-2 text-xs font-semibold rounded border border-[#0ea5e9] text-[#0284c7] bg-white active:bg-[#f0f9ff] transition-colors"
+                      >
+                        Palette
+                      </button>
+                    </div>
+                    <div className="flex gap-2">
+                      {prevQuestion() && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => { const p = prevQuestion(); if (p) jumpTo(p); }}
+                          className="hidden md:inline-flex h-10 px-4 text-xs font-semibold rounded border-slate-300"
+                        >
+                          ← Previous
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        onClick={handleSaveAndNext}
+                        className="flex-1 md:flex-none h-10 md:px-6 text-sm font-bold rounded bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-sm"
+                      >
+                        Save &amp; Next →
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex gap-2">
                   <Button
                     type="button"
-                    size="sm"
-                    disabled={submitting}
-                    onClick={() => handleSubmit()}
-                    className="h-7 shrink-0 bg-red-700 hover:bg-red-800 text-white text-xs"
+                    onClick={() => {
+                      if (currentIndex > 0) jumpTo(questions[currentIndex - 1]!.id);
+                    }}
+                    variant="outline"
+                    disabled={currentIndex === 0}
+                    className="flex-1 md:flex-none md:px-6 h-10 rounded text-sm font-semibold"
                   >
-                    {submitting ? "Submitting…" : "Retry Submit"}
+                    ← Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      if (currentIndex < questions.length - 1) jumpTo(questions[currentIndex + 1]!.id);
+                    }}
+                    className="flex-1 md:flex-none md:px-6 h-10 rounded text-sm font-semibold bg-[#2563eb] hover:bg-[#1d4ed8]"
+                    disabled={currentIndex === questions.length - 1}
+                  >
+                    Next →
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => { sessionStorage.clear(); navigate("/"); }}
+                    className="md:ml-auto h-10 px-5 rounded text-sm font-bold bg-[#dc2626] hover:bg-[#b91c1c] text-white"
+                  >
+                    Exit
                   </Button>
                 </div>
               )}
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  onClick={handleSaveAndNext}
-                  className="flex-1 h-12 text-sm font-bold rounded-xl bg-[#1e3a8a] hover:bg-[#1e40af] text-white shadow-md"
-                >
-                  Save & Next →
-                </Button>
+            </div>
+          </div>
+
+          {/* RIGHT SIDEBAR: Authentic EAPCET / TCS iON Question Palette (Desktop) */}
+          <aside className="hidden md:flex md:w-72 lg:w-80 shrink-0 flex-col border-l border-slate-300 bg-[#f1f5f9] min-h-0">
+            {/* Candidate card */}
+            <div className="bg-white border-b border-slate-300 px-3.5 py-2.5 flex items-center gap-3 shrink-0">
+              <div className="w-10 h-10 rounded bg-[#1e3a8a] text-white font-bold flex items-center justify-center text-sm shrink-0">
+                {session.candidate.student_name.trim().charAt(0).toUpperCase() || "C"}
+              </div>
+              <div className="min-w-0">
+                <div className="font-bold text-xs text-slate-900 truncate">{session.candidate.student_name}</div>
+                <div className="text-[11px] text-slate-500 font-mono truncate">{session.candidate.roll_number}</div>
               </div>
             </div>
-          ) : (
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                onClick={() => {
-                  if (currentIndex > 0) jumpTo(questions[currentIndex - 1]!.id);
-                }}
-                variant="outline"
-                disabled={currentIndex === 0}
-                className="flex-1 h-12 rounded-xl text-sm font-semibold"
-              >
-                ← Previous
-              </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  if (currentIndex < questions.length - 1) jumpTo(questions[currentIndex + 1]!.id);
-                }}
-                className="flex-1 h-12 rounded-xl text-sm font-semibold bg-[#1e3a8a]"
-                disabled={currentIndex === questions.length - 1}
-              >
-                Next →
-              </Button>
-              <Button
-                type="button"
-                onClick={() => { sessionStorage.clear(); navigate("/"); }}
-                className="h-12 px-4 rounded-xl text-sm font-bold bg-[#dc2626] hover:bg-[#b91c1c] text-white"
-              >
-                Exit
-              </Button>
+
+            {/* Status Legend (TCS iON 5-state grid) */}
+            <div className="bg-white border-b border-slate-300 px-3 py-2.5 shrink-0">
+              <div className="grid grid-cols-2 gap-x-2 gap-y-2 text-[11px] text-slate-700">
+                <div className="flex items-center gap-1.5">
+                  <span className="legend-chip qp-answered shrink-0 text-[10px] font-bold text-white flex items-center justify-center">{counts.answered}</span>
+                  <span>Answered</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="legend-chip qp-not-answered shrink-0 text-[10px] font-bold text-white flex items-center justify-center">{counts.notAnswered}</span>
+                  <span>Not Answered</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="legend-chip qp-not-visited shrink-0 text-[10px] font-bold flex items-center justify-center">{counts.notVisited}</span>
+                  <span>Not Visited</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="legend-chip qp-marked shrink-0 text-[10px] font-bold text-white flex items-center justify-center">{counts.marked}</span>
+                  <span>Marked for Review</span>
+                </div>
+                <div className="col-span-2 flex items-center gap-1.5">
+                  <span className="legend-chip qp-answered-marked shrink-0 text-[10px] font-bold text-white flex items-center justify-center">{counts.answeredMarked}</span>
+                  <span>Answered &amp; Marked for Review</span>
+                </div>
+              </div>
             </div>
-          )}
+
+            {/* Section title banner */}
+            <div className="bg-[#2563eb] text-white px-3.5 py-2 text-xs font-bold shrink-0 flex items-center justify-between">
+              <span className="truncate">{activeSubject || "All Questions"}</span>
+              <span className="text-[10px] text-white/80 font-normal shrink-0">Choose a Question</span>
+            </div>
+
+            {/* Scrollable Question Palette */}
+            <div className="flex-1 overflow-y-auto p-3 bg-[#e8f0fe]/60 min-h-0">
+              <QuestionPalette
+                questions={visibleQuestions}
+                allQuestions={questions}
+                currentId={currentQuestion.id}
+                statusMap={statusMap}
+                onJump={jumpTo}
+                isFinished={isFinished}
+                answers={answers}
+              />
+            </div>
+
+            {/* Bottom info strip */}
+            <div className="bg-white border-t border-slate-300 px-3 py-2 text-[11px] text-slate-500 text-center shrink-0">
+              {isFinished ? "Review Mode · Answers locked" : "Exam auto-submits when timer ends"}
+            </div>
+          </aside>
+
         </div>
 
         {/* ── QUESTION PALETTE DRAWER ── */}
